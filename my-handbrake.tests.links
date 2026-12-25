@@ -1,2 +1,232 @@
 # my-handbrake's commit gate (my-rollout gate): a test tied to a definition it depends on without naming it
 # <definition> TAB <test title> TAB <the case> -- py/my-rollout's README.md, "The commit gate"
+launcher	t_a_title_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_dvd_folders_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_tag_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_ctp_names_the_film_of_a_file	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_ctp_given_twice_or_without_its_text_is_an_error	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_each_audio_track_is_taken_once	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_file_is_encoded_without_a_title_number	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_log_that_cannot_be_kept_fails_no_film	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_a_name_that_starts_with_a_dash_names_the_film	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_encodes_each_title_and_leaves_what_is_there	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_names_a_title_that_fails_and_goes_on	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_with_a_wrong_line_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_says_when_a_film_is_shorter_than_its_title	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_dry_run_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_ctrl_c_ends_a_table_with_130	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_an_old_film_stays_until_the_new_one_is_whole	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_never_takes_one_title_for_another_on_a_full_disk	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_leaves_a_film_that_another_run_writes	runs my-handbrake as a program, HandBrake stood in for
+launcher	t_table_takes_no_parameter_from_the_environment	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_title_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_dvd_folders_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_tag_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+encode	t_ctp_names_the_film_of_a_file	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_ctp_given_twice_or_without_its_text_is_an_error	runs my-handbrake as a program, HandBrake stood in for
+encode	t_each_audio_track_is_taken_once	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_file_is_encoded_without_a_title_number	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_log_that_cannot_be_kept_fails_no_film	runs my-handbrake as a program, HandBrake stood in for
+encode	t_a_name_that_starts_with_a_dash_names_the_film	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_encodes_each_title_and_leaves_what_is_there	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_names_a_title_that_fails_and_goes_on	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_with_a_wrong_line_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_says_when_a_film_is_shorter_than_its_title	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_dry_run_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+encode	t_ctrl_c_ends_a_table_with_130	runs my-handbrake as a program, HandBrake stood in for
+encode	t_an_old_film_stays_until_the_new_one_is_whole	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_never_takes_one_title_for_another_on_a_full_disk	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_leaves_a_film_that_another_run_writes	runs my-handbrake as a program, HandBrake stood in for
+encode	t_table_takes_no_parameter_from_the_environment	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_title_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_dvd_folders_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_tag_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_ctp_names_the_film_of_a_file	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_ctp_given_twice_or_without_its_text_is_an_error	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_each_audio_track_is_taken_once	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_file_is_encoded_without_a_title_number	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_log_that_cannot_be_kept_fails_no_film	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_a_name_that_starts_with_a_dash_names_the_film	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_encodes_each_title_and_leaves_what_is_there	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_names_a_title_that_fails_and_goes_on	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_with_a_wrong_line_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_says_when_a_film_is_shorter_than_its_title	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_dry_run_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_ctrl_c_ends_a_table_with_130	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_an_old_film_stays_until_the_new_one_is_whole	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_never_takes_one_title_for_another_on_a_full_disk	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_leaves_a_film_that_another_run_writes	runs my-handbrake as a program, HandBrake stood in for
+get_encode	t_table_takes_no_parameter_from_the_environment	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_title_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_dvd_folders_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_tag_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_ctp_names_the_film_of_a_file	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_ctp_given_twice_or_without_its_text_is_an_error	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_each_audio_track_is_taken_once	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_file_is_encoded_without_a_title_number	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_log_that_cannot_be_kept_fails_no_film	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_a_name_that_starts_with_a_dash_names_the_film	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_encodes_each_title_and_leaves_what_is_there	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_names_a_title_that_fails_and_goes_on	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_with_a_wrong_line_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_says_when_a_film_is_shorter_than_its_title	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_dry_run_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_ctrl_c_ends_a_table_with_130	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_an_old_film_stays_until_the_new_one_is_whole	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_never_takes_one_title_for_another_on_a_full_disk	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_leaves_a_film_that_another_run_writes	runs my-handbrake as a program, HandBrake stood in for
+get_titles	t_table_takes_no_parameter_from_the_environment	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_title_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_dvd_folders_name_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_tag_is_text_never_shell_code	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_ctp_names_the_film_of_a_file	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_ctp_given_twice_or_without_its_text_is_an_error	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_each_audio_track_is_taken_once	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_file_is_encoded_without_a_title_number	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_log_that_cannot_be_kept_fails_no_film	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_a_name_that_starts_with_a_dash_names_the_film	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_encodes_each_title_and_leaves_what_is_there	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_names_a_title_that_fails_and_goes_on	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_with_a_wrong_line_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_says_when_a_film_is_shorter_than_its_title	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_dry_run_encodes_nothing	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_ctrl_c_ends_a_table_with_130	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_an_old_film_stays_until_the_new_one_is_whole	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_never_takes_one_title_for_another_on_a_full_disk	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_leaves_a_film_that_another_run_writes	runs my-handbrake as a program, HandBrake stood in for
+_rt_site	t_table_takes_no_parameter_from_the_environment	runs my-handbrake as a program, HandBrake stood in for
+ctp_set	t_a_title_name_is_text_never_shell_code	a name given on the command line
+ctp_set	t_a_dvd_folders_name_is_text_never_shell_code	a name given on the command line
+ctp_set	t_a_tag_is_text_never_shell_code	a name given on the command line
+ctp_set	t_ctp_names_the_film_of_a_file	a name given on the command line
+ctp_set	t_a_ctp_given_twice_or_without_its_text_is_an_error	a name given on the command line
+ctp_set	t_each_audio_track_is_taken_once	a name given on the command line
+ctp_set	t_a_file_is_encoded_without_a_title_number	a name given on the command line
+ctp_set	t_a_log_that_cannot_be_kept_fails_no_film	a name given on the command line
+ctp_set	t_a_name_that_starts_with_a_dash_names_the_film	a name given on the command line
+ctp_of	t_a_title_name_is_text_never_shell_code	a name given on the command line
+ctp_of	t_a_dvd_folders_name_is_text_never_shell_code	a name given on the command line
+ctp_of	t_a_tag_is_text_never_shell_code	a name given on the command line
+ctp_of	t_ctp_names_the_film_of_a_file	a name given on the command line
+ctp_of	t_a_ctp_given_twice_or_without_its_text_is_an_error	a name given on the command line
+ctp_of	t_each_audio_track_is_taken_once	a name given on the command line
+ctp_of	t_a_file_is_encoded_without_a_title_number	a name given on the command line
+ctp_of	t_a_log_that_cannot_be_kept_fails_no_film	a name given on the command line
+ctp_of	t_a_name_that_starts_with_a_dash_names_the_film	a name given on the command line
+_rt_run	t_a_title_name_is_text_never_shell_code	a name given on the command line
+_rt_run	t_a_dvd_folders_name_is_text_never_shell_code	a name given on the command line
+_rt_run	t_a_tag_is_text_never_shell_code	a name given on the command line
+_rt_run	t_ctp_names_the_film_of_a_file	a name given on the command line
+_rt_run	t_a_ctp_given_twice_or_without_its_text_is_an_error	a name given on the command line
+_rt_run	t_each_audio_track_is_taken_once	a name given on the command line
+_rt_run	t_a_file_is_encoded_without_a_title_number	a name given on the command line
+_rt_run	t_a_log_that_cannot_be_kept_fails_no_film	a name given on the command line
+_rt_run	t_a_name_that_starts_with_a_dash_names_the_film	a name given on the command line
+read_table	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+read_table	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+read_table	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+read_table	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+read_table	t_table_dry_run_encodes_nothing	my-handbrake table encode
+read_table	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+read_table	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+read_table	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+read_table	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+read_table	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+encode_table	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+encode_table	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+encode_table	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+encode_table	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+encode_table	t_table_dry_run_encodes_nothing	my-handbrake table encode
+encode_table	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+encode_table	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+encode_table	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+encode_table	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+encode_table	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+encode_row	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+encode_row	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+encode_row	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+encode_row	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+encode_row	t_table_dry_run_encodes_nothing	my-handbrake table encode
+encode_row	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+encode_row	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+encode_row	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+encode_row	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+encode_row	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+row_part	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+row_part	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+row_part	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+row_part	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+row_part	t_table_dry_run_encodes_nothing	my-handbrake table encode
+row_part	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+row_part	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+row_part	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+row_part	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+row_part	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+check_film	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+check_film	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+check_film	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+check_film	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+check_film	t_table_dry_run_encodes_nothing	my-handbrake table encode
+check_film	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+check_film	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+check_film	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+check_film	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+check_film	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+claim_film	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+claim_film	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+claim_film	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+claim_film	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+claim_film	t_table_dry_run_encodes_nothing	my-handbrake table encode
+claim_film	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+claim_film	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+claim_film	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+claim_film	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+claim_film	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+unset_dvd_parameters	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+unset_dvd_parameters	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+unset_dvd_parameters	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+unset_dvd_parameters	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+unset_dvd_parameters	t_table_dry_run_encodes_nothing	my-handbrake table encode
+unset_dvd_parameters	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+unset_dvd_parameters	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+unset_dvd_parameters	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+unset_dvd_parameters	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+unset_dvd_parameters	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+length_of	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+length_of	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+length_of	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+length_of	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+length_of	t_table_dry_run_encodes_nothing	my-handbrake table encode
+length_of	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+length_of	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+length_of	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+length_of	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+length_of	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+seconds_of	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+seconds_of	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+seconds_of	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+seconds_of	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+seconds_of	t_table_dry_run_encodes_nothing	my-handbrake table encode
+seconds_of	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+seconds_of	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+seconds_of	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+seconds_of	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+seconds_of	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+_rt_table	t_table_encodes_each_title_and_leaves_what_is_there	my-handbrake table encode
+_rt_table	t_table_names_a_title_that_fails_and_goes_on	my-handbrake table encode
+_rt_table	t_table_with_a_wrong_line_encodes_nothing	my-handbrake table encode
+_rt_table	t_table_says_when_a_film_is_shorter_than_its_title	my-handbrake table encode
+_rt_table	t_table_dry_run_encodes_nothing	my-handbrake table encode
+_rt_table	t_ctrl_c_ends_a_table_with_130	my-handbrake table encode
+_rt_table	t_an_old_film_stays_until_the_new_one_is_whole	my-handbrake table encode
+_rt_table	t_table_never_takes_one_title_for_another_on_a_full_disk	my-handbrake table encode
+_rt_table	t_table_leaves_a_film_that_another_run_writes	my-handbrake table encode
+_rt_table	t_table_takes_no_parameter_from_the_environment	my-handbrake table encode
+_cleanup_	t_ctrl_c_ends_a_table_with_130	how a run ends
+_cleanup_	t_table_names_a_title_that_fails_and_goes_on	how a run ends
+_interrupted_	t_ctrl_c_ends_a_table_with_130	how a run ends
+_interrupted_	t_table_names_a_title_that_fails_and_goes_on	how a run ends
+_set_traps_	t_ctrl_c_ends_a_table_with_130	how a run ends
+_set_traps_	t_table_names_a_title_that_fails_and_goes_on	how a run ends
+_run_tests	t_an_unknown_title_in_an_unended_line_is_an_error	the runner itself
+_rt_list	t_an_unknown_title_in_an_unended_line_is_an_error	the runner itself

@@ -1,9 +1,10 @@
 #!/bin/sh
 
-# 101 == highest used errCode
+# 113 == highest used errCode
 
 NL="
 "
+TAB="$(printf '\t')"
 
 err() { local errCode="$1" msg="${2:-Please fix.}" exitCode="${3:-1}"
     printf '%s\n' "${NL}ERROR $errCode [$exitCode]: $msg" 1>&2;
@@ -79,6 +80,10 @@ DO_GAP_ANALYSIS=1; # can be unset with --no-gap-analysis parameter!
 
 PWD="$(pwd)" || err 020
 
+TABLE_LENGTH="" # the length of the title being encoded, H:MM:SS, while it is one of a table's (MODE table)
+TABLE_SHORT_BY=5 # seconds: HandBrake's own cut at a film's ends stays below 2
+FILM_IS_SHORT="" # set where a table's film is not as long as its title
+
 ######################################################################
 
 
@@ -105,7 +110,7 @@ ________________________________________________________________________________
                   * logfiles (with HandBrakeCLI output) - suffixed with '.log'
 
 ______________________________________________________________________________________________________
-<MODE> can be: file/FILE | dvd/DVD
+<MODE> can be: file/FILE | dvd/DVD | table/TABLE
 
 * file     <VIDEOFILE> [VIDEOFILE [..]] [OPTIONAL-PARAMS] -- <CMD> [CMD_PARAM_1 [CMD_PARAM_2] [..]]
   Supported [OPTIONAL-PARAMS]   --sub, --audio
@@ -228,6 +233,21 @@ ________________________________________________________________________________
       Sets the audio tracks to select (if available) for EACH title (and each DVD).
       The value of this parameter will be available as \$DVD_AUDIO. Useful e.g. within the MY_CMDSTR_NAME!
 
+* table    encode [MY_CMDSTR_NAME] [-f] [-q <QUALITY-NR>]  < <TABLE>
+  Encodes the titles that a table on standard input names, one after the other.
+  The table is UTF-8, its columns divided by a tab, under this header:
+    disc title length dir output
+      disc     the number of the disc, only shown
+      title    the title to encode
+      length   how long it runs, H:MM:SS -- a title that runs otherwise is not encoded: it is another disc's
+      dir      the absolute path of the folder that holds VIDEO_TS
+      output   the absolute path of the film to write, without its suffix
+  A line that is wrong stops it before anything is encoded. Afterwards a title that fails is named, and the others go on.
+  The settings are those of 'dvd ... encode', with all audio and subtitle tracks; a film that is there already stays as
+  it is. The folders are copies, so --no-dvdnav is added: with it HandBrake reads on behind a part that is missing.
+  A film that differs from its title by more than $TABLE_SHORT_BY seconds is kept and named, and its log stays beside it.
+  Exit status: 0 all films are there, 1 a title failed or the table is wrong, 130 interrupted (Ctrl-C).
+
   <CMD> [CMD_PARAM_1 [..]] can be:  ### HERE:NEW-CMD_PARAMS !!!
 
      custom        DVD MODE:  run DVD_custom  from CONF_FILE (with the variables MODE, DVD_DIR, CMD and the CMD_PARAMS (<CMD>_SOMETHING...) set)
@@ -308,6 +328,9 @@ EXAMPLES:
 
    * Make use of DO_GAP_ANALYSIS:
    w=/Volumes/DVD_VIDEO_RECORDER; env mi=\"S-11\" my-handbrake dvd \"\$w\" --all --mindur 00:01 --output-fn 'Schlager \$mi title \$TITLE_COUNT_2DIGIT' encode veryFastAudioPassthrough --eject
+
+   //// A TABLE OF TITLES, as my-nimbie writes it:
+   my-nimbie catalog --ready \"Quiz Night\" | my-handbrake table encode tvDVD
 
    //// FILES:
    * see media information (audio tracks, subtitle tracks):
@@ -397,6 +420,48 @@ get_scan() {
 
 
 
+# The length of the first title in SCAN, HandBrake's own text: H:MM:SS
+length_of() { # SCAN
+  printf '%s\n' "$1" | sed -n 's/^  + duration: 0\{0,1\}\([0-9]*:[0-9][0-9]:[0-9][0-9]\)$/\1/p' | sed -n 1p
+}
+
+seconds_of() { # H:MM:SS
+  echo "$1" | env LC_ALL=C gawk -b -F : '{ print $1 * 3600 + $2 * 60 + $3 }'
+}
+
+# How long a table's film runs, as FILM_LENGTH, read back before it gets its
+# name: one that nobody could play counts as failed. Not as long as its title:
+# said, and FILM_IS_SHORT, which keeps the log beside the film.
+check_film() { # FILM
+  local off_by=; local how=;
+  FILM_LENGTH="$(length_of "$(INPUT_PATH="$1"; get_scan)")"
+  [ -n "$FILM_LENGTH" ] || err 103 "HandBrake says it is done, but cannot read the film back: '$1'"
+  off_by=$(( $(seconds_of "$TABLE_LENGTH") - $(seconds_of "$FILM_LENGTH") ))
+  if [ "$off_by" -gt "$TABLE_SHORT_BY" ] || [ "$off_by" -lt "-$TABLE_SHORT_BY" ]; then
+    FILM_IS_SHORT=1; how="$off_by s are missing in the copy '$DVD_DIR'"
+    [ "$off_by" -gt 0 ] || how="${off_by#-} s too long"
+    printf '%s\n' "WARNING: the film runs $FILM_LENGTH, its title $TABLE_LENGTH: $how" | tee -a "$logfile" 1>&2
+  fi
+}
+
+# One run at a time writes a film: two would mix their bytes in one file. The
+# run's process number lies beside it, created only where none is; a number
+# whose process is gone is left from a run that was cut off.
+claim_film() { # UNFINISHED_FILM
+  local by=;
+  if ! (set -C; echo "$$" > "$1.pid") 2>/dev/null; then
+    by="$(cat "$1.pid" 2>/dev/null)"
+    if [ -n "$by" ]; then
+      case "$(LC_ALL=C kill -0 "$by" 2>&1)" in
+        *[Nn]"o such process"*) ;;
+        *) err 110 "Another my-handbrake (process $by) is writing '$1'. If none is, remove '$1.pid'." ;;
+      esac
+    fi
+    echo "$$" > "$1.pid" || err 111 "Cannot write beside the film: '$1.pid'"
+  fi
+  TEMPFILES="$1.pid${TEMPFILES:+$NL$TEMPFILES}"
+}
+
 # do_echo controls if resulting lines will be printed or not
 # in any case the 2 GLOBAL VARIABLES:   TITLES_LIST
 #                                       TITLES_LIST_CNT    will be set!
@@ -408,7 +473,7 @@ get_scan() {
 #
 get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_titles="$2";
   DVD_DIR_NAME="${DVD_DIR%/}"; DVD_DIR_NAME="${DVD_DIR_NAME##*/}" # for the default DVD_OUTPUT_FN
-  local output_fn=;
+  local output_fn=; local length=;
   local raw="$( get_scan )"
   dbg "DBG get_titles: raw:" "$raw" "DBG: ^^^^^^^^^^^^^^^^^^^^^";
   local raw_titles="$( echo "$raw"|env LC_ALL=C gawk -b '/^[+] title [1-9][0-9]*/{flag=1;print $0; next}/^HandBrake has exited.$/{flag=0}flag' )"
@@ -480,6 +545,10 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
      [ -z "$duration" ] && err 026 "Missing value for 'duration'. No duration ??"
 
      dbg "${dbgPfx}TITLE_NR:'$TITLE_NR' duration:'$duration' audio:'$audio' subtitles:'$sub' -- use='$use'";
+     if [ -n "$TABLE_LENGTH" ] && [ -n "$use" ]; then
+       length="$(length_of "$this_title")"
+       [ "$length" = "$TABLE_LENGTH" ] || err 102 "Title $TITLE_NR runs $length, the table says $TABLE_LENGTH. Another disc in '$DVD_DIR' ?"
+     fi
 
      # first ensure to print title - if we should echo_ALL_titles:
      [ -z "$do_not_echo_ALL_titles" ] && printf '%s\t%s\t%s\t%s\t%s\n' "$input_nr" "$TITLE_NR" "$duration" "$audio" "$sub"
@@ -615,6 +684,10 @@ __HIHAH__
   [ "$MODE" = "FILE" -o -z "$title" ]       && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --title $title / /')"; # REMOVE PARAM --title (in FILE mode or without $title)
   [ "$MODE" != "DVD" ]                      && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --no-dvdnav / /')"; # REMOVE PARAM --no-dvdnav (NOT DVD mode)
 
+  if [ -n "$TABLE_LENGTH" ]; then # a copy can have gaps, and HandBrake's first reader ends the film at one
+    case "$cmdstr_4_eval" in *" --no-dvdnav"*) ;; *) cmdstr_4_eval="$cmdstr_4_eval --no-dvdnav" ;; esac
+  fi
+
   [ "$audio" = "_" -o -z "$audio" ]         && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --audio "$audio"/ --all-audio/')"; # ALL audio tracks!
   [ "$subtitles" = "_" -o -z "$subtitles" ] && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --subtitle "$subtitles"/ --all-subtitles/')"; # ALL subs
 
@@ -635,6 +708,7 @@ __HIHAH__
   if [ $DRY_RUN ]; then
     echo "  > Would run: \"$( eval "echo \"$cmdstr_4_eval\"" )\" && mv \"$output\" \"$output_orig\""
   else
+    [ -z "$TABLE_LENGTH" ] || claim_film "$output"
     [ -z "$TEMPFILES" ] && TEMPFILES="$output" || TEMPFILES="$TEMPFILES${NL}$output"
 
     #if [ $VRB ]; then # ALWAYS PRINT the CMD:
@@ -657,6 +731,7 @@ __HIHAH__
 
     rc_file="/tmp/my-handbrake.$$.handbrakeCLI-call.rc"
     echo "0" > "$rc_file" || err 061 # by default return code is 0
+    TEMPFILES="$TEMPFILES${NL}$rc_file"
 
     if [ $DBG ]; then
       eval "$cmdstr_4_eval 2>&1 || echo \"\$?\" > \"$rc_file\""|env LC_ALL=C gawk -b '{gsub(/[\r]/,"\n");print $0;fflush()}'| tee -a "$logfile";
@@ -672,14 +747,16 @@ __HIHAH__
     [ -z "$DO_CLEANUP" ] && tmp=" - leaving output '$output' behind" || tmp=" - output '$output_orig'";
     if [ "$rc" != "0" ]; then err 001 "$(date +"%Y-%m-%d_%H%M.%S") FAILED [$rc] to encode $context$tmp!"; fi
     tmpstr="  > $(date +"%Y-%m-%d_%H%M.%S") | Successfully done with encode $context!"
+    [ -z "$TABLE_LENGTH" ] || { check_film "$output"; tmpstr="$tmpstr It runs $FILM_LENGTH of $TABLE_LENGTH."; }
     echo "$tmpstr" >> "$logfile"
-    TEMPFILES="$TEMPFILES${NL}$logfile" # only do this here to KEEP logfile in case of FAILURE :)
+    [ -n "$FILM_IS_SHORT" ] || TEMPFILES="$TEMPFILES${NL}$logfile" # only do this here to KEEP logfile in case of FAILURE :)
 
-    mv "$output" "$output_orig" || err 010 "Failed to move '$output' -> '$output_orig'. Not sure why :/"
+    mv -f -- "$output" "$output_orig" || err 010 "Failed to move '$output' -> '$output_orig'. Not sure why :/"
     TEMPFILES="$(printf '%s\n' "$TEMPFILES"|grep -vxF -e "$output")"
-    cp "$logfile" "$LAST_LOGFILE" || err 032
     dbg "DBG encode $context: Done (successfully) with encode! TEMPFILES='$TEMPFILES'"
-    echo "$tmpstr Logfile:    less '$LAST_LOGFILE'"
+    # the film is whole: a log that cannot be kept, as another user's lies there, is no failure of it
+    if cp -- "$logfile" "$LAST_LOGFILE"; then echo "$tmpstr Logfile:    less '$LAST_LOGFILE'"
+    else echo "$tmpstr"; printf '%s\n' "WARNING: its log could not be kept as '$LAST_LOGFILE'" 1>&2; fi
     [ -z "$DO_EJECT" ] || { dbg "DBG sleeping 3 to increase probability that eject works (??)"; sleep 3; }
   fi
 }
@@ -687,7 +764,8 @@ __HIHAH__
 
 
 get_encode() {
-  get_titles || err 057 "Failed to call get_titles."
+  # a table's title is one of many: without the disc's lists
+  get_titles "$TABLE_LENGTH" "$TABLE_LENGTH" || err 057 "Failed to call get_titles."
   dbg "=================================================================================";
   dbg "DBG get_encode: TEMPFILES=@@@$TEMPFILES@@@ TITLES_LIST_CNT='$TITLES_LIST_CNT' TITLES_LIST=
 $TITLES_LIST
@@ -703,9 +781,10 @@ $TITLES_LIST
   # loop cannot have it (http://mywiki.wooledge.org/BashFAQ/089).
   while [ $i -lt "$TITLES_LIST_CNT" ]; do
     i=$(( $i + 1 ));
-    read -r input_nr title_count title_nr duration audio subtitles <<_EOF
-$(printf '%s\n' "$TITLES_LIST"|sed -n "$(( 2 * i - 1 ))p")
-_EOF
+    # shellcheck disable=SC2046  # six words, none of them with a blank
+    set -- $(printf '%s\n' "$TITLES_LIST"|sed -n "$(( 2 * i - 1 ))p")
+    [ $# -eq 6 ] || err 112 "Title $i of $TITLES_LIST_CNT: '$*' are not the six words expected."
+    input_nr="$1"; title_count="$2"; title_nr="$3"; duration="$4"; audio="$5"; subtitles="$6"
     output_fn="$(printf '%s\n' "$TITLES_LIST"|env LC_ALL=C sed -n "$(( 2 * i ))p")"
     dbg; dbg "___________________________________________________________________________________________________________________________________________";
     dbg "DBG get_encode: [LOOP i=$i] input_nr='$input_nr'(${MODE}_NR) title_count='$title_count' title_nr='$title_nr' duration='$duration' audio='$audio' subtitles='$subtitles' output_fn='$output_fn'";
@@ -722,7 +801,7 @@ _EOF
     output="$output_fn" # from get_titles
     quality="$ENCODE_QUALITY"
 
-    echo ">>> $context $duration..."; dbg
+    [ -n "$TABLE_LENGTH" ] || echo ">>> $context $duration..."; dbg
     [ "$MODE" = "FILE" ] && printf '%s\n' "   '$INPUT_PATH'"
     if [ -n "$ENCODE_ONLY" ]; then
       if printf '%s\n' "$output_fn"|grep -i -e "$ENCODE_ONLY" >/dev/null; then
@@ -737,8 +816,7 @@ _EOF
         printf '%s\n' "  > Skipping already existing '$output'!"
         continue;
       else
-        printf '%s\n' "  > You provided --force-overwrite --> REMOVING OLD file '$output'";
-        rm "$output" || err 019 "Failed to remove existing output file '$output'. We tried to remove, as --force-overwrite was set."
+        printf '%s\n' "  > --force-overwrite: '$output' stays until the new film is whole, which then takes its place"
       fi;
     fi;
     dbg "DBG get_encode: [LOOP i=$i] encode context='$context' cmdstr_name='$cmdstr_name' input='$input' output='$output' title='$title_nr' subtitles='$subtitles' audio='$audio' quality='$quality'"
@@ -816,19 +894,35 @@ CLEANUP_DONE=; # so that we know if we were in _trap already - to avoide multipl
 TEMPFILES=; # newline separated list of tempfiles
 #
 _cleanup_() { local rc=$?;
-    [ $CLEANUP_DONE ] && return || dbg ">>> CLEANUP! ($rc) [$@] - TEMPFILES='$TEMPFILES'"
+    [ $CLEANUP_DONE ] && return || dbg ">>> CLEANUP! ($rc) - TEMPFILES='$TEMPFILES'"
     if [ -z "$DO_CLEANUP" ]; then
       [ -n "$TEMPFILES" ] && { echo; echo "ATTENTION: KEEPING THE TEMPFILE(s):"; printf '%s\n' "$TEMPFILES"|while IFS= read -r a; do printf '%s\n' "      '$a'"; done; }
     else
-      [ -n "$TEMPFILES" ] && { vrb; vrb ">>> CLEANUP: Removing (!)"; printf '%s\n' "$TEMPFILES"|while IFS= read -r a; do rm -f "$a"; vrb "      '$a'"; done; vrb; TEMPFILES=; }
+      [ -n "$TEMPFILES" ] && { vrb; vrb ">>> CLEANUP: Removing (!)"; printf '%s\n' "$TEMPFILES"|while IFS= read -r a; do rm -f -- "$a"; vrb "      '$a'"; done; vrb; TEMPFILES=; }
     fi
     CLEANUP_DONE=1
     exit $rc; # return does not suffice
 }
 #
 ###########################################################################
-# set up the trap for a clean exit:
-  for i in 0 1 2 3 4 5 6 7 8 9; do trap "_cleanup_ \"TRAP\" $i;" $i; done;
+# A signal ends the run with 128 + its number and one line; _cleanup_ runs at the
+# exit. A title of a table runs in a subshell, which leaves the line to the run.
+WHERE="" # what a table's run is at
+
+_interrupted_() { # SIGNAL_NR WHY
+  trap '' 1 2 3 15
+  [ -n "$TABLE_LENGTH" ] || printf '%s\n' "${NL}my-handbrake: interrupted ($2)$WHERE" 1>&2
+  exit $(( 128 + $1 ))
+}
+
+_set_traps_() {
+  trap _cleanup_ 0
+  trap '_interrupted_ 1 "its terminal was closed"' 1
+  trap '_interrupted_ 2 Ctrl-C' 2
+  trap '_interrupted_ 3 QUIT' 3
+  trap '_interrupted_ 15 TERM' 15
+}
+_set_traps_
 
 
 SCRIPT_NAME="my-handbrake"
@@ -951,7 +1045,10 @@ _stamp_version() {
 # and its exit status is the verdict. The output is TAP: the plan first, then
 # one "ok K - title" or "not ok K - title" per test, the counts last. A title is
 # its function's name; one that starts "the suite:" reads only this file.
-_RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits t_a_title_name_is_text_never_shell_code t_a_dvd_folders_name_is_text_never_shell_code t_ctp_names_the_film_of_a_file t_a_ctp_given_twice_or_without_its_text_is_an_error t_each_audio_track_is_taken_once t_a_file_is_encoded_without_a_title_number"
+_RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits t_a_title_name_is_text_never_shell_code t_a_dvd_folders_name_is_text_never_shell_code t_ctp_names_the_film_of_a_file t_a_ctp_given_twice_or_without_its_text_is_an_error t_each_audio_track_is_taken_once t_a_file_is_encoded_without_a_title_number t_table_encodes_each_title_and_leaves_what_is_there t_table_names_a_title_that_fails_and_goes_on t_table_with_a_wrong_line_encodes_nothing t_table_says_when_a_film_is_shorter_than_its_title t_table_dry_run_encodes_nothing t_ctrl_c_ends_a_table_with_130 t_time_left_at_the_pace_so_far t_a_log_that_cannot_be_kept_fails_no_film
+  t_an_old_film_stays_until_the_new_one_is_whole t_table_never_takes_one_title_for_another_on_a_full_disk
+  t_table_leaves_a_film_that_another_run_writes t_table_takes_no_parameter_from_the_environment t_a_tag_is_text_never_shell_code
+  t_a_name_that_starts_with_a_dash_names_the_film t_an_unknown_title_in_an_unended_line_is_an_error"
 
 _rt_list() {
   for _rl_t in $_RT_TESTS; do
@@ -970,7 +1067,7 @@ _run_tests() {
       [ -r "$2" ] || err 100 "--run-tests --titles needs a file of titles, one per line: '$2' cannot be read"
       # shellcheck disable=SC2016  # awk's fields
       _rt_sel=$(_rt_list | env LC_ALL=C gawk -F '\t' 'FILENAME == ARGV[1] { want[$0]; next } $1 in want' "$2" -) || err 101
-      while IFS= read -r _rt_title; do
+      while IFS= read -r _rt_title || [ -n "$_rt_title" ]; do
         [ -z "$_rt_title" ] && continue
         _rt_list | cut -f 1 | grep -xF -e "$_rt_title" >/dev/null && continue
         echo "# no test is called '$_rt_title'"; _rt_missing=$((_rt_missing + 1))
@@ -1007,7 +1104,7 @@ _rt_farm() { _rf_global_name="$1"; _rf_local_name="$2"
 # Every test function this file defines is in the run list, so none is
 # silently never run.
 t_every_test_is_listed() {
-  _defined=$(grep -cE '^t_[a-z_]+\(\) \{' "$0")
+  _defined=$(grep -cE '^t_[a-z0-9_]+\(\) \{' "$0")
   # shellcheck disable=SC2086  # the test names, split on purpose
   _listed=$(printf '%s\n' $_RT_TESTS | grep -c .)
   echo "# defined $_defined, listed $_listed"
@@ -1078,7 +1175,10 @@ t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits() {
 
 # This tool in $_rt_dir with a site of its own: a stand-in for HandBrakeCLI that
 # shows two titles of 42:47 and 43:13 (a real disc's scan, cut), keeps the
-# arguments of each encode in calls and writes the film. A disc, dvd/VIDEO_TS.
+# arguments of each encode in calls and writes the film; a film's scan shows the
+# length it holds: the title's, or what film_length says. A title that the file
+# fail names ends with 3; with the file slow an encode takes 20 s. A disc,
+# dvd/VIDEO_TS.
 _rt_site() {
   mkdir -p "$_rt_dir/dvd/VIDEO_TS" "$_rt_dir/films" "$_rt_dir/home" || return 1
   _rt_farm my-handbrake.conf.GLOBAL my-handbrake.conf || return 1
@@ -1100,9 +1200,23 @@ _EOF
   cat > "$_rt_dir/HandBrakeCLI" <<'_EOF'
 #!/bin/dash
 here=$(dirname "$0")
-[ "$1 $2" = "-t 0" ] && { cat "$here/scan"; exit 0; }
+[ "$1 $2" = "-t 0" ] && [ -d "$4" ] && { cat "$here/scan"; exit 0; }
+[ "$1 $2 $4" = "-t 0 in.vob" ] && { sed '/^+ title 3:/,/^$/d' "$here/scan"; exit 0; }
+[ "$1 $2" = "-t 0" ] && { cat "$4"; exit 0; }
 printf '%s\n' "--- call" "$@" >> "$here/calls"
-while [ $# -gt 0 ]; do [ "$1" = "--output" ] && printf film > "$2"; shift; done
+if IFS= read -r line; then printf '%s\n' "it reads: $line" >> "$here/calls"; fi
+while [ $# -gt 0 ]; do
+  [ "$1" = "--output" ] && output=$2
+  [ "$1" = "--title" ] && title=$2
+  shift
+done
+[ -e "$output.pid" ] && echo "claimed by $(cat "$output.pid")" >> "$here/calls"
+length=$(sed -n "/^+ title $title:/,/duration/s/.*duration: //p" "$here/scan")
+[ -e "$here/film_length" ] && length=$(cat "$here/film_length")
+printf '+ title 1:\n  + duration: %s\n' "$length" > "$output"
+[ -e "$here/slow" ] && { : > "$here/running"; sleep 20; }
+[ -e "$here/fail" ] && [ "$(cat "$here/fail")" = "$title" ] && exit 3
+exit 0
 _EOF
   chmod 755 "$_rt_dir/HandBrakeCLI" || return 1
   cat > "$_rt_dir/scan" <<'_EOF'
@@ -1182,6 +1296,220 @@ t_a_file_is_encoded_without_a_title_number() {
   [ "$_rc" -eq 0 ] && [ "$(sed -n 2,4p "$_rt_dir/calls" | tr '\n' ' ')" = "--input in.vob --output " ]
 }
 
+# The table that my-nimbie writes, one "disc title length dir output" per
+# argument, the columns divided by "|" here; then the tool runs on it.
+_rt_table() { # ROW...
+  { printf 'disc\ttitle\tlength\tdir\toutput\n'; printf '%s\n' "$@" | tr '|' '\t'; } > "$_rt_dir/table"
+  _o=$(cd "$_rt_dir/home" && ../my-handbrake table encode tvDVD < "$_rt_dir/table" 2>&1); _rc=$?
+  printf '%s\n' "$_o" "rc $_rc" | sed 's/^/# /'
+}
+
+# Two titles of one disc, their films named by the table alone; the config's
+# folder for DVDs is not even there. HandBrake reads behind a gap, and never the
+# table. What is there already stays as it is.
+t_table_encodes_each_title_and_leaves_what_is_there() {
+  _rt_site || return 1
+  rmdir "$_rt_dir/films"; mkdir "$_rt_dir/encoded" || return 1
+  # shellcheck disable=SC2016  # a name, not to be expanded
+  _name='[D-243.3] Über $(touch pwned) 100%s'
+  _rt_table "243|2|0:42:47|$_rt_dir/dvd|$_rt_dir/encoded/[D-243.2] Quiz Night" "243|3|0:43:13|$_rt_dir/dvd|$_rt_dir/encoded/$_name"
+  sed 's/^/# /' "$_rt_dir/calls"
+  [ "$_rc" -eq 0 ] && [ -f "$_rt_dir/encoded/[D-243.2] Quiz Night.mkv" ] && [ -f "$_rt_dir/encoded/$_name.mkv" ] \
+    && [ "$(find "$_rt_dir/encoded" "$_rt_dir/home" -type f | grep -c .)" -eq 2 ] \
+    && [ "$(grep -c '^--no-dvdnav$' "$_rt_dir/calls")" -eq 2 ] && ! grep '^it reads' "$_rt_dir/calls" || return 1
+  case "$_o" in *">>> 2 title(s): 2 encoded") ;; *) return 1 ;; esac
+  _rt_table "243|2|0:42:47|$_rt_dir/dvd|$_rt_dir/encoded/[D-243.2] Quiz Night"
+  case "$_rc:$_o" in 0:*">>> 1 title(s): 0 encoded, 1 there already") ;; *) return 1 ;; esac
+  [ "$(grep -c '^--- call' "$_rt_dir/calls")" -eq 2 ]
+}
+
+# A folder that is gone, a title the disc has not, one of another length, one
+# that HandBrake fails at: each is named, and the last one is encoded.
+t_table_names_a_title_that_fails_and_goes_on() {
+  _rt_site || return 1
+  echo 2 > "$_rt_dir/fail"
+  _rt_table "7|1|0:10:00|$_rt_dir/gone|$_rt_dir/films/a" "8|9|0:10:00|$_rt_dir/dvd|$_rt_dir/films/b" \
+    "9|3|0:43:14|$_rt_dir/dvd|$_rt_dir/films/c" "9|2|0:42:47|$_rt_dir/dvd|$_rt_dir/films/d" "9|3|0:43:13|$_rt_dir/dvd|$_rt_dir/films/e"
+  find "$_rt_dir/films" -type f | sed 's/^/# left: /'
+  [ "$_rc" -eq 1 ] && [ -f "$_rt_dir/films/e.mkv" ] && [ "$(find "$_rt_dir/films" -type f ! -name '*.log' | grep -c .)" -eq 1 ] || return 1
+  for _want in "ERROR 108" "ERROR 034" "ERROR 102 [1]: Title 3 runs 0:43:13, the table says 0:43:14" "ERROR 001" \
+    ">>> 5 title(s): 1 encoded, 4 FAILED" "   > disc 7, title 1: $_rt_dir/films/a.mkv" "   > disc 8, title 9: $_rt_dir/films/b.mkv" \
+    "   > disc 9, title 3: $_rt_dir/films/c.mkv" "   > disc 9, title 2: $_rt_dir/films/d.mkv"; do
+    case "$_o" in *"$_want"*) ;; *) echo "# missing: $_want"; return 1 ;; esac
+  done
+}
+
+t_table_with_a_wrong_line_encodes_nothing() {
+  _rt_site || return 1
+  _good="243|2|0:42:47|$_rt_dir/dvd|$_rt_dir/films/a"
+  while IFS='~' read -r _row _want; do
+    _rt_table "$_good" "$_row" > /dev/null
+    case "$_rc:$_o" in 1:*"ERROR 107 [1]: The table cannot be used: line 3 $_want"*) ;; *) echo "# $_row: $_o"; return 1 ;; esac
+  done <<_EOF
+243|3|0:43:13|$_rt_dir/dvd~has 4 columns
+x|3|0:43:13|$_rt_dir/dvd|$_rt_dir/films/b~names no disc
+243|0|0:43:13|$_rt_dir/dvd|$_rt_dir/films/b~names no title
+243|3|43:13|$_rt_dir/dvd|$_rt_dir/films/b~has a length
+243|3|0:43:13|dvd|$_rt_dir/films/b~has a dir
+243|3|0:43:13|$_rt_dir/dvd|films/b~has an output
+243|3|0:43:13|$_rt_dir/dvd|$_rt_dir/films/a~has the output of line 2
+243|3|0:43:13|$_rt_dir/dvd|$_rt_dir/films/A~has the output of line 2
+_EOF
+  _o=$(cd "$_rt_dir/home" && ../my-handbrake table encode tvDVD < /dev/null 2>&1); _rc=$?
+  case "$_rc:$_o" in 1:*"ERROR 107 [1]: The table cannot be used: it is empty"*) ;; *) return 1 ;; esac
+  _o=$(cd "$_rt_dir/home" && echo "$_good" | ../my-handbrake table encode tvDVD 2>&1); _rc=$?
+  case "$_rc:$_o" in 1:*"line 1 is not the header"*) ;; *) return 1 ;; esac
+  # who wrote the table died in its last name
+  _o=$(cd "$_rt_dir/home" && printf 'disc\ttitle\tlength\tdir\toutput\n243\t2\t0:42:47\t%s\t%s' "$_rt_dir/dvd" "$_rt_dir/films/Qu" \
+    | ../my-handbrake table encode tvDVD 2>&1); _rc=$?
+  case "$_rc:$_o" in 1:*"line 2 is not ended, the table was cut off: $_rt_dir/films/Qu"*) ;; *) return 1 ;; esac
+  [ ! -e "$_rt_dir/calls" ]
+}
+
+# The real case: a copy with a gap gave a film of 1:33:48 for a title of 2:21:26.
+t_table_says_when_a_film_is_shorter_than_its_title() {
+  _rt_site || return 1
+  _row="243|3|0:43:13|$_rt_dir/dvd|$_rt_dir/films"
+  echo 00:43:08 > "$_rt_dir/film_length"; _rt_table "$_row/a"
+  case "$_rc:$_o" in 0:*WARNING*) return 1 ;; 0:*"It runs 0:43:08 of 0:43:13."*) ;; *) return 1 ;; esac
+  echo 00:42:51 > "$_rt_dir/film_length"; _rt_table "$_row/b"
+  case "$_rc:$_o" in 0:*"WARNING: the film runs 0:42:51, its title 0:43:13: 22 s are missing"*"WARNING: 1 film(s) are not as long"*"   > $_rt_dir/films/b.mkv"*) ;; *) return 1 ;; esac
+  # its log stays beside it and says it, that of a whole film goes
+  _log=$(find "$_rt_dir/films" -name '*.log')
+  case "$_log" in "$_rt_dir/films/b.mkv "*".log") ;; *) return 1 ;; esac
+  grep '^WARNING: the film runs 0:42:51' "$_log" || return 1
+  echo 02:30:00 > "$_rt_dir/film_length"; _rt_table "$_row/d"
+  case "$_rc:$_o" in 0:*"WARNING: the film runs 2:30:00, its title 0:43:13: 6407 s too long"*) ;; *) return 1 ;; esac
+  echo "" > "$_rt_dir/film_length"; _rt_table "$_row/c"
+  case "$_rc:$_o" in 1:*"ERROR 103"*) ;; *) return 1 ;; esac
+  [ -f "$_rt_dir/films/a.mkv" ] && [ -f "$_rt_dir/films/b.mkv" ] && [ ! -e "$_rt_dir/films/c.mkv" ]
+}
+
+t_table_dry_run_encodes_nothing() {
+  _rt_site || return 1
+  printf 'disc\ttitle\tlength\tdir\toutput\n243\t2\t0:42:47\t%s\t%s\n' "$_rt_dir/dvd" "$_rt_dir/films/a" > "$_rt_dir/table"
+  _o=$(cd "$_rt_dir/home" && ../my-handbrake -d table encode tvDVD < "$_rt_dir/table" 2>&1); _rc=$?
+  printf '%s\n' "$_o" "rc $_rc" | sed 's/^/# /'
+  case "$_rc:$_o" in 0:*"Would run"*">>> 1 title(s): 1 to encode") ;; *) return 1 ;; esac
+  [ ! -e "$_rt_dir/calls" ] && [ -z "$(ls "$_rt_dir/films")" ]
+}
+
+# --force-overwrite once removed the old film first: a dry run lost it, and so
+# did an encode that failed.
+t_an_old_film_stays_until_the_new_one_is_whole() {
+  _rt_site || return 1
+  echo old > "$_rt_dir/films/a.mkv"
+  printf 'disc\ttitle\tlength\tdir\toutput\n243\t2\t0:42:47\t%s\t%s\n' "$_rt_dir/dvd" "$_rt_dir/films/a" > "$_rt_dir/table"
+  for _how in "-d table encode tvDVD -f" "-d dvd $_rt_dir/dvd --titles 2 --output-fn a encode tvDVD -f"; do
+    # shellcheck disable=SC2086  # words, none of them with a blank
+    (cd "$_rt_dir/home" && ../my-handbrake $_how < "$_rt_dir/table") > "$_rt_dir/out" 2>&1; _rc=$?
+    sed 's/^/# /' "$_rt_dir/out"; echo "# rc $_rc"
+    [ "$_rc" -eq 0 ] && [ "$(cat "$_rt_dir/films/a.mkv")" = old ] && [ ! -e "$_rt_dir/calls" ] || return 1
+  done
+  echo 2 > "$_rt_dir/fail"
+  (cd "$_rt_dir/home" && ../my-handbrake table encode tvDVD -f < "$_rt_dir/table") > "$_rt_dir/out" 2>&1; _rc=$?
+  [ "$_rc" -eq 1 ] && [ "$(cat "$_rt_dir/films/a.mkv")" = old ] || return 1
+  rm "$_rt_dir/fail"
+  (cd "$_rt_dir/home" && ../my-handbrake table encode tvDVD -f < "$_rt_dir/table") > "$_rt_dir/out" 2>&1; _rc=$?
+  [ "$_rc" -eq 0 ] && [ "$(grep -c 'duration: 00:42:47' "$_rt_dir/films/a.mkv")" -eq 1 ]
+}
+
+# A full disk, stood in for by a limit on the size of files: the shell writes a
+# here-document to one, and the second title was then taken for the first.
+t_table_never_takes_one_title_for_another_on_a_full_disk() {
+  _rt_site || return 1
+  : > "$_rt_dir/films/a.mkv"
+  printf 'disc\ttitle\tlength\tdir\toutput\n243\t2\t0:42:47\t%s\t%s\n243\t3\t0:43:13\t/%s\t%s\n' \
+    "$_rt_dir/dvd" "$_rt_dir/films/a" "$(printf '%2000s' "" | tr ' ' x)" "$_rt_dir/films/b" > "$_rt_dir/table"
+  _o=$(trap '' XFSZ; ulimit -f 1; cd "$_rt_dir/home" && ../my-handbrake table encode tvDVD < "$_rt_dir/table" 2>&1); _rc=$?
+  printf '%s\n' "$_o" "rc $_rc" | cut -c1-150 | sed 's/^/# /'
+  case "$_rc:$_o" in 1:*"2/2: disc 243, title 3, 0:43:13: $_rt_dir/films/b.mkv"*"2 title(s): 0 encoded, 1 there already, 1 FAILED"*) ;; *) return 1 ;; esac
+}
+
+# Two runs on one table once wrote into the same file, and its name got a
+# mixture of both.
+t_table_leaves_a_film_that_another_run_writes() {
+  _rt_site || return 1
+  _row="243|2|0:42:47|$_rt_dir/dvd|$_rt_dir/films/a"; _pid_file="$_rt_dir/films/a.mkv.UNFINISHED.pid"
+  echo $$ > "$_pid_file"; echo half > "$_rt_dir/films/a.mkv.UNFINISHED"
+  _rt_table "$_row"
+  case "$_rc:$_o" in 1:*"ERROR 110 [1]: Another my-handbrake (process $$) is writing '$_rt_dir/films/a.mkv.UNFINISHED'"*) ;; *) return 1 ;; esac
+  [ ! -e "$_rt_dir/calls" ] && [ "$(cat "$_pid_file")" = $$ ] && [ "$(cat "$_rt_dir/films/a.mkv.UNFINISHED")" = half ] || return 1
+  echo 99999999 > "$_pid_file" # a run that was cut off
+  _rt_table "$_row"; sed 's/^/# /' "$_rt_dir/calls"
+  [ "$_rc" -eq 0 ] && [ "$(ls "$_rt_dir/films")" = a.mkv ] && grep '^claimed by [1-9]' "$_rt_dir/calls" && ! grep 99999999 "$_rt_dir/calls"
+}
+
+t_table_takes_no_parameter_from_the_environment() {
+  _rt_site || return 1
+  export DVD_AUDIO=7 DVD_ALL_TITLES=1
+  _rt_table "243|2|0:42:47|$_rt_dir/dvd|$_rt_dir/films/a"
+  sed 's/^/# /' "$_rt_dir/calls"
+  [ "$_rc" -eq 0 ] && [ "$(sed -n '/^--audio$/{n;p;}' "$_rt_dir/calls")" = 1 ] && [ "$(ls "$_rt_dir/films")" = a.mkv ]
+}
+
+t_a_tag_is_text_never_shell_code() {
+  _rt_site || return 1
+  # shellcheck disable=SC2016  # a name, not to be expanded
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --tag ' $(touch pwned)' encode tvDVD
+  ls "$_rt_dir/films" | sed 's/^/# made: /'
+  [ "$_rc" -eq 0 ] && [ -z "$(ls "$_rt_dir/home")" ] || return 1
+  # shellcheck disable=SC2016
+  case "$(ls "$_rt_dir/films")" in *' $(touch pwned).mkv') ;; *) return 1 ;; esac
+}
+
+t_a_name_that_starts_with_a_dash_names_the_film() {
+  _rt_site || return 1
+  : > "$_rt_dir/home/in.vob"
+  # shellcheck disable=SC2016  # the tool expands $CTP
+  _rt_run file in.vob --ctp1 '-Quiz Night' --output-fn '$CTP' -- encode tvDVD
+  ls "$_rt_dir/home" | sed 's/^/# there: /'
+  [ "$_rc" -eq 0 ] && [ "$(ls "$_rt_dir/home" | grep -c .)" -eq 2 ] && [ -f "$_rt_dir/home/-Quiz Night.mkv" ]
+}
+
+# A list of titles that was cut off in its last line named a test that nobody
+# has, and the run said nothing.
+t_an_unknown_title_in_an_unended_line_is_an_error() {
+  printf 'no such test' > "$_rt_dir/titles"
+  _o=$("$0" --run-tests --titles "$_rt_dir/titles" 2>&1); _rc=$?
+  printf '%s\n' "$_o" "rc $_rc" | sed 's/^/# /'
+  case "$_rc:$_o" in 0:*) return 1 ;; *"no such test"*) ;; *) return 1 ;; esac
+}
+
+# A real Ctrl-C, sent to the tool and its children as a terminal does, while the
+# first of two titles is encoded: one line, 130, nothing half made, no second.
+t_ctrl_c_ends_a_table_with_130() {
+  _rt_site || return 1
+  : > "$_rt_dir/slow"
+  printf 'disc\ttitle\tlength\tdir\toutput\n243\t2\t0:42:47\t%s\t%s\n243\t3\t0:43:13\t%s\t%s\n' \
+    "$_rt_dir/dvd" "$_rt_dir/films/a" "$_rt_dir/dvd" "$_rt_dir/films/b" > "$_rt_dir/table"
+  # a shell starts what runs behind it with Ctrl-C ignored: perl puts that back
+  perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die' "$_rt_dir/my-handbrake" table encode tvDVD \
+    < "$_rt_dir/table" > "$_rt_dir/out" 2>&1 & _pid=$!
+  _n=0; while [ ! -e "$_rt_dir/running" ] && [ $_n -lt 100 ]; do sleep 0.1; _n=$(( _n + 1 )); done
+  kill -INT -- "-$_pid"; wait "$_pid"; _rc=$?
+  sed 's/^/# /' "$_rt_dir/out"; echo "# rc $_rc"; find "$_rt_dir/films" -type f | sed 's/^/# left: /'
+  [ "$_rc" -eq 130 ] && [ "$(grep -c 'interrupted (Ctrl-C) at title 1 of 2' "$_rt_dir/out")" -eq 1 ] \
+    && ! grep -E 'ERROR|FAILED' "$_rt_dir/out" && [ "$(grep -c '^--- call' "$_rt_dir/calls")" -eq 1 ] \
+    && [ -z "$(find "$_rt_dir/films" -type f ! -name '*.log')" ]
+}
+
+t_time_left_at_the_pace_so_far() {
+  _o="$(time_left 60 3600 7200) / $(time_left 600 3600 48000) / $(time_left 300 3600 4392000)"
+  echo "# $_o"
+  [ "$_o" = "about 2 min / about 2 h 13 min / about 4 d 5 h" ]
+}
+
+# The log of the last film lies in /tmp for every user: where another one's is in
+# the way, the film is whole all the same.
+t_a_log_that_cannot_be_kept_fails_no_film() {
+  _rt_site || return 1
+  mkdir "$_rt_dir/last.log" && chmod 500 "$_rt_dir/last.log" || return 1
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --output-fn dvd encode tvDVD
+  [ "$_rc" -eq 0 ] && [ -f "$_rt_dir/films/dvd.mkv" ] && [ "$(find "$_rt_dir/films" -type f | grep -c .)" -eq 1 ] || return 1
+  case "$_o" in *"WARNING: its log could not be kept as '$_rt_dir/last.log'"*) ;; *) return 1 ;; esac
+}
+
 t_a_ctp_given_twice_or_without_its_text_is_an_error() {
   _rt_site || return 1
   _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2 One --ctp3 Two --ctp2 Three encode tvDVD
@@ -1191,6 +1519,97 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
   _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2 "One${NL}Two" encode tvDVD
   case "$_rc:$_o" in 1:*"ERROR 053 [1]"*) ;; *) return 1 ;; esac
   [ ! -e "$_rt_dir/calls" ]
+}
+
+# The table on standard input as TABLE_ROWS, one line per title: disc, title,
+# length, that in seconds, dir, output. A wrong line stops the run right here,
+# before anything is encoded.
+read_table() {
+  [ -t 0 ] && err 106 "MODE 'table' reads the table from its standard input: my-handbrake table encode < <TABLE>"
+  # shellcheck disable=SC2016  # awk's fields
+  TABLE_ROWS="$(env LC_ALL=C gawk -b -F '\t' '
+    function wrong(why) { said = "line " NR " " why; exit }
+    NR == 1 { if ($0 != "disc\ttitle\tlength\tdir\toutput") wrong("is not the header: disc title length dir output"); next }
+    NF != 5                               { wrong("has " NF " columns, not 5") }
+    $1 !~ /^[0-9]+$/                      { wrong("names no disc by its number: " $1) }
+    $2 !~ /^[1-9][0-9]*$/                 { wrong("names no title by its number: " $2) }
+    $3 !~ /^[0-9]+:[0-5][0-9]:[0-5][0-9]$/ { wrong("has a length that is not H:MM:SS: " $3) }
+    $4 !~ /^\//                           { wrong("has a dir that is no absolute path: " $4) }
+    $5 !~ /^\/.*[^\/]$/                   { wrong("has an output that is no absolute path of a file: " $5) }
+    tolower($5) in at                     { wrong("has the output of line " at[tolower($5)] ": " $5) }
+    RT == ""                              { wrong("is not ended, the table was cut off: " $5) }
+    { at[tolower($5)] = NR; if ($3 ~ /^0[0-9]:/) sub(/^0/, "", $3); split($3, t, ":")
+      rows = rows $1 "\t" $2 "\t" $3 "\t" t[1] * 3600 + t[2] * 60 + t[3] "\t" $4 "\t" $5 "\n" }
+    END { if (NR == 0) said = "it is empty, without a header"
+          if (said) { print said; exit 1 }
+          printf "%s", rows }')" || err 107 "The table cannot be used: $TABLE_ROWS"
+  TOTAL_INPUT_CNT=$(printf '%s' "$TABLE_ROWS" | grep -c '')
+}
+
+# None of the caller's environment is taken for a parameter.
+unset_dvd_parameters() {
+  local a=;
+  for a in $(set|sed -n 's/^\(DVD_[^=]*\)=.*$/\1/p'|xargs echo); do dbg "DBG: Found DVD_* variable '$a' -> UNSETTING IT!"; unset "$a"; done
+}
+
+# One title of the table, in a subshell of its own: what fails here ends this
+# title, never the run. Exit status 3: encoded, but the film is short.
+encode_row() ( # DISC TITLE LENGTH DIR OUTPUT
+  TABLE_LENGTH="$3"; TEMPFILES=; CLEANUP_DONE=; FILM_IS_SHORT=; _set_traps_
+  MODE=DVD; DO_GAP_ANALYSIS=0
+  DVD_NR="$1"; DVD_TITLES="$2"; DVD_DIR="$4"; INPUT_PATH="$4"; ctp_set "$2" "$5"
+  [ -d "$DVD_DIR/VIDEO_TS" ] || err 108 "There is no folder VIDEO_TS in '$DVD_DIR'"
+  get_encode
+  [ -z "$FILM_IS_SHORT" ] || exit 3
+)
+
+# "about 3 h 20 min": the time the rest takes at the pace so far
+time_left() { # SECONDS_TAKEN FILM_SECONDS_DONE FILM_SECONDS_LEFT
+  env LC_ALL=C gawk -b -v t="$1" -v done="$2" -v left="$3" 'BEGIN {
+    m = int(t * left / done / 60 + 0.5); h = int(m / 60); d = int(h / 24)
+    if (d) print "about " d " d " h % 24 " h"; else if (h) print "about " h " h " m % 60 " min"; else print "about " m " min" }'
+}
+
+row_part() { # NUMBER -- of $row
+  printf '%s\n' "$row" | env LC_ALL=C cut -f "$1"
+}
+
+encode_table() {
+  local i=0; local encoded=0; local there=0; local failed_cnt=0; local failed=; local short_cnt=0; local short=;
+  local taken=0; local film_done=0; local film_left=; local started=; local rc=; local film=;
+  local disc=; local title=; local length=; local seconds=; local dir=; local output=; local row=;
+  local encoded_word="encoded"; [ -z "$DRY_RUN" ] || encoded_word="to encode"
+  film_left=$(printf '%s\n' "$TABLE_ROWS" | env LC_ALL=C gawk -b -F '\t' '{ s += $4 } END { print s + 0 }')
+  echo ">>> $TOTAL_INPUT_CNT title(s) to encode with $ENCODE_CMDSTR_NAME"
+  while [ $i -lt "$TOTAL_INPUT_CNT" ]; do
+    i=$(( i + 1 )); INPUT_IDX=$i
+    row="$(printf '%s\n' "$TABLE_ROWS" | env LC_ALL=C sed -n "${i}p")"
+    disc="$(row_part 1)"; title="$(row_part 2)"; length="$(row_part 3)"; seconds="$(row_part 4)"
+    dir="$(row_part 5)"; output="$(row_part 6)"; [ -n "$output" ] || err 113 "Title $i of the table: '$row'"
+    film="$output.$OUTPUT_SUFFIX"; film_left=$(( film_left - seconds ))
+    WHERE=" at title $i of $TOTAL_INPUT_CNT -- the films done before it stay; run it again to go on"
+    if [ -e "$film" ] && [ -z "$ENCODE_FORCE_OVERWRITE_EXISTING" ]; then
+      there=$(( there + 1 )); printf '%s\n' ">>> $i/$TOTAL_INPUT_CNT is there already: $film"; continue
+    fi
+    printf '%s\n' ">>> $i/$TOTAL_INPUT_CNT: disc $disc, title $title, $length: $film"
+    started=$(date +%s)
+    encode_row "$disc" "$title" "$length" "$dir" "$output" < /dev/null; rc=$?
+    if [ $rc -eq 0 ] || [ $rc -eq 3 ]; then
+      encoded=$(( encoded + 1 )); film_done=$(( film_done + seconds )); taken=$(( taken + $(date +%s) - started ))
+      [ $rc -eq 0 ] || { short_cnt=$(( short_cnt + 1 )); short="$short   > $film$NL"; }
+      [ -n "$DRY_RUN" ] || [ $film_left -eq 0 ] || [ $film_done -eq 0 ] || echo "  > $(time_left $taken $film_done $film_left) left"
+    else
+      failed_cnt=$(( failed_cnt + 1 )); failed="$failed   > disc $disc, title $title: $film$NL"
+      printf '%s\n' "  > FAILED [$rc]: disc $disc, title $title -- the next title goes on" 1>&2
+    fi
+  done
+  WHERE=""
+  echo; printf '%s' ">>> $TOTAL_INPUT_CNT title(s): $encoded $encoded_word"
+  [ $there -eq 0 ] || printf '%s' ", $there there already"
+  [ $failed_cnt -eq 0 ] || printf '%s' ", $failed_cnt FAILED"
+  echo
+  [ $short_cnt -eq 0 ] || printf '%s' "WARNING: $short_cnt film(s) are not as long as their titles, see the log beside each:$NL$short" 1>&2
+  [ $failed_cnt -eq 0 ] || { printf '%s' "ERROR 109 [1]: $failed_cnt title(s) are not encoded:$NL$failed" 1>&2; return 1; }
 }
 
 [ "$1" = "--run-tests" ] && { shift; _run_tests "$@"; exit $?; }
@@ -1224,6 +1643,7 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
 
       [dD][vV][dD]) MODE="DVD"; shift; ;;
       [fF][iI][lL][eE]) MODE="FILE"; shift; ;;
+      [tT][aA][bB][lL][eE]) MODE="TABLE"; shift; ;;
       *) err 009 "Invalid parameter '$1'. MODE or one of GLOBAL-PARAMETERS expected. Check --help." ;;
     esac
     [ -n "$MODE" ] && break;
@@ -1267,8 +1687,7 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
        ;;
 
     DVD)
-        # remove all DVD_ parameters!
-        for a in $(set|sed -n 's/^\(DVD_[^=]*\)=.*$/\1/p'|xargs echo); do dbg "DBG: Found DVD_* variable '$a' -> UNSETTING IT!"; unset "$a"; done
+        unset_dvd_parameters
         #MANDATORY-PARAMS#
           DVD_DIR="$1"; shift; dbg "DBG: Set DVD_DIR='$DVD_DIR'"
         #OPTIONAL-PARAMS#
@@ -1323,6 +1742,8 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
         fi
         ;;
 
+    TABLE) unset_dvd_parameters; read_table ;;
+
     *) err 002 "Invalid mode '$MODE'." ;;
   esac;
 
@@ -1365,7 +1786,8 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
 
   EVAL_STR=;
   case "$MODE" in
-    DVD|FILE)
+    DVD|FILE|TABLE)
+      [ "$MODE" != "TABLE" ] || [ "$CMD" = "encode" ] || err 104 "MODE 'table' knows one COMMAND, encode, not '$CMD'."
       case "$CMD" in  ### HERE:NEW-DVD-COMMANDS !!!
          eject|-E|--eject)        DO_EJECT=1; do_eject exit "as asked";;
          encode|scan|titles)      EVAL_STR="get_${CMD}"; ;;
@@ -1398,6 +1820,7 @@ t_a_ctp_given_twice_or_without_its_text_is_an_error() {
   esac
 
 [ -z "$CMD" ] && err 005 "Missing COMMAND for MODE '$MODE'";
+[ "$MODE" != "TABLE" ] || [ -z "$ENCODE_ONLY$FILE_OUTPUT_FN$DO_EJECT" ] || err 105 "MODE 'table' takes no --only, --output-fn or --eject: the table says what is encoded."
 
 ####################################################################
 # DEFAULT VALUES:
@@ -1409,10 +1832,14 @@ ENCODE_LIST=; ENCODE_LIST_CNT=0; # make sure that these variables are GLOBAL
 [ -z "$ENCODE_CMDSTR_NAME" ] && err 014 "Missing ENCODE_CMDSTR_NAME. Check if you have a variable MY_DEFAULT_PRESET in CONF_FILE '$CONF_FILE'.";
 
 case "$MODE" in
+  TABLE)
+    get_output_suffix "$ENCODE_CMDSTR_NAME"; dbg "DBG: Set OUTPUT_SUFFIX='$OUTPUT_SUFFIX'"
+    DVD_OUTPUT_FN="\$CTP.$OUTPUT_SUFFIX" ;;
+
   DVD)
     get_output_suffix "$ENCODE_CMDSTR_NAME"; dbg "DBG: Set OUTPUT_SUFFIX='$OUTPUT_SUFFIX'"
     if [ -z "$DVD_OUTPUT_FN" ]; then
-      DVD_OUTPUT_FN="\${DVD_DIR_NAME}_\${DVD_EPISODE_STR}${DVD_OUTPUT_FN_TAG}.$OUTPUT_SUFFIX";
+      DVD_OUTPUT_FN="\${DVD_DIR_NAME}_\${DVD_EPISODE_STR}\${DVD_OUTPUT_FN_TAG}.$OUTPUT_SUFFIX";
       dbg "DBG: Setting DVD_OUTPUT_FN using DVD_DIR '$DVD_DIR': '$DVD_OUTPUT_FN'";
     else
       # if DVD_OUTPUT_FN does NOT end yet with OUTPUT_SUFFIX: add it:
@@ -1475,6 +1902,7 @@ esac
 # DO IT:
 
 case "$MODE" in
+  TABLE) encode_table; exit $? ;;
   FILE) # HERE we KNOW that TOTAL_INPUT_CNT > 0 !
     FILE_NR=0;
     while [ $FILE_NR -lt $TOTAL_INPUT_CNT ]; do
