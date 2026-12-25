@@ -926,14 +926,11 @@ _set_traps_
 
 
 SCRIPT_NAME="my-handbrake"
-# VERSION names the release these bytes are BASED on -- only a release commit
-# sets it. Empty means nothing has been released yet: tag one, then write the
-# number here. SCRIPT_COMMIT is the commit this file was released from and
-# SCRIPT_RELEASE what 'git describe --tags --long' said then; both are written
-# by 'stamp-version', so a deployed copy with no git can say what it is.
-VERSION=""
+# SCRIPT_VERSION names the release these bytes are based on, SCRIPT_COMMIT the
+# commit that release was built on. 'my-rollout release' writes both, nothing
+# else does; it does not tag. A copy with no git shows them.
+SCRIPT_VERSION="0.9"
 SCRIPT_COMMIT="3ea4b68"
-SCRIPT_RELEASE=""
 
 # The first 12 hex of this file's own SHA-256: the value that identifies the
 # bytes, so comparing two installs is running --version on each and diffing.
@@ -943,11 +940,6 @@ _build_id() {
   printf '%s' "${_bi:-unknown}"
 }
 
-# my-handbrake (build 1a2b3c4d5e6f, unstamped)            -- nothing released
-# my-handbrake 1.0+3 (v1.0-3-g...: 3 commit(s) past v1.0, unreleased, build ..)
-# Git first (exact in a checkout), the stamp second: the stamp is written
-# BEFORE a release is tagged, so it lags one release step, and a deployed copy
-# has no git at all.
 # The directory holding the REAL file, symlinks resolved. /LINKS/bin/<tool> is
 # a farm link into ANOTHER repo, so asking git from there answers about THAT
 # repo -- and once it has a tag of its own, this tool would report a stranger's
@@ -964,78 +956,32 @@ _self_dir() {
   (cd "$(dirname "$_sd_p")" 2>/dev/null && pwd -P)
 }
 
+# my-handbrake 1.0 (1a2b3c4: the 1.0 release commit, build 5e6f...)
+# my-handbrake 1.0+3 (1a2b3c4..9d8e7f6: 3 commit(s) past the 1.0 release, unreleased, build ...)
+# my-handbrake 1.0 (commit 0b1c2d3, build ...)                -- a copy with no git
+# The count starts at the last commit that changed the SCRIPT_VERSION line,
+# never at the nearest tag: releases are not tagged, so a tag lags them.
 _version_string() {
-  _vs_b=$(_build_id)
-  _vs_v=${VERSION:+ $VERSION}
-  _vs_d=$(git -c safe.directory='*' -C "$(_self_dir)" describe --tags --long 2>/dev/null)
-  # describe answers about WHERE this file sits, not about what it is: a copy
-  # dropped in a foreign repo gets THAT repo's tags (/LINKS/global is one, and
-  # it holds the copies my-rollout promotes). The stamped commit is the
-  # proof -- a repo that does not have it is not this tool's repo.
-  if [ -n "$_vs_d" ] && [ -n "$SCRIPT_COMMIT" ] \
-     && ! git -c safe.directory='*' -C "$(_self_dir)" cat-file -e "${SCRIPT_COMMIT}^{commit}" 2>/dev/null; then
-    _vs_d=""
+  _vs_b=$(_build_id); _vs_dir=$(_self_dir); _vs_rel=""
+  # git answers about WHERE this file sits, not about what it is: a copy in a
+  # foreign repo (/LINKS/global holds the copies my-rollout promotes) would
+  # read THAT repo's history. The stamped commit is the proof -- a repo that
+  # does not have it is not this tool's repo.
+  if git -c safe.directory='*' -C "$_vs_dir" cat-file -e "${SCRIPT_COMMIT}^{commit}" 2>/dev/null; then
+    _vs_rel=$(git -c safe.directory='*' -C "$_vs_dir" log -n 1 --format=%h -G '^SCRIPT_VERSION=' -- "$SCRIPT_NAME" 2>/dev/null)
   fi
-  # The stamp is a PAIR, written together: without SCRIPT_COMMIT there is no
-  # stamp to fall back to, and a lone SCRIPT_RELEASE would be a release claim
-  # nothing backs -- an unstamped file says so.
-  if [ -z "$_vs_d" ] && [ -n "$SCRIPT_COMMIT" ]; then _vs_d=$SCRIPT_RELEASE; fi
-  case "$_vs_d" in
-    *-*-g*)
-      _vs_t=${_vs_d%-*-g*}
-      _vs_n=${_vs_d%-g*}; _vs_n=${_vs_n##*-}
-      if [ "$_vs_n" = 0 ]; then
-        printf '%s%s (%s: the %s tag, build %s)\n' "$SCRIPT_NAME" "$_vs_v" "$_vs_d" "$_vs_t" "$_vs_b"
-      else
-        printf '%s%s+%s (%s: %s commit(s) past %s, unreleased, build %s)\n' \
-          "$SCRIPT_NAME" "$_vs_v" "$_vs_n" "$_vs_d" "$_vs_n" "$_vs_t" "$_vs_b"
-      fi ;;
-    *)
-      if [ -n "$SCRIPT_COMMIT" ]; then
-        printf '%s%s (commit %s, build %s)\n' "$SCRIPT_NAME" "$_vs_v" "$SCRIPT_COMMIT" "$_vs_b"
-      else
-        printf '%s%s (build %s, unstamped)\n' "$SCRIPT_NAME" "$_vs_v" "$_vs_b"
-      fi ;;
-  esac
-}
-
-# Record HEAD and git's describe string in this file, then AMEND the commit
-# they belong to. Run it after committing and BEFORE pushing (the amend
-# rewrites the commit); a tag comes after it, never before.
-_stamp_version() {
-  _sv_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || err 082 "stamp-version: cannot resolve my own directory"
-  _sv_self="$_sv_dir/$(basename "$0")"
-  git -C "$_sv_dir" rev-parse --git-dir >/dev/null 2>&1 \
-    || err 083 "stamp-version: not a git checkout -- nothing to stamp"
-  _sv_sha=$(git -C "$_sv_dir" rev-parse --short HEAD 2>/dev/null)
-  [ -n "$_sv_sha" ] || err 084 "stamp-version: no commit to stamp from"
-  if git -C "$_sv_dir" rev-parse -q --verify '@{upstream}' >/dev/null 2>&1 \
-     && git -C "$_sv_dir" merge-base --is-ancestor HEAD '@{upstream}' 2>/dev/null; then
-    err 89 "stamp-version: HEAD $_sv_sha is already pushed -- amending it would rewrite published history. Commit, stamp, THEN push."
+  if [ -z "$_vs_rel" ]; then
+    printf '%s %s (commit %s, build %s)\n' "$SCRIPT_NAME" "$SCRIPT_VERSION" "$SCRIPT_COMMIT" "$_vs_b"
+    return
   fi
-  # The repo may be SHARED -- other sessions commit here too -- and an amend
-  # rewrites whatever HEAD happens to be. Stamp only the commit that carries
-  # THIS file: if HEAD does not touch it, HEAD is somebody else's work.
-  [ -n "$(git -C "$_sv_dir" show --name-only --format= HEAD -- "$(basename "$0")" 2>/dev/null)" ] \
-     || err 095 "stamp-version: HEAD does not touch this file -- it is not this file's commit (commit it first; in a shared repo the amend would rewrite someone else's)."
-  _sv_staged=$(git -C "$_sv_dir" diff --cached --name-only 2>/dev/null)
-  [ -z "$_sv_staged" ] \
-    || err 093 "stamp-version: something is staged -- the amend would fold it into this commit: $_sv_staged"
-  git -C "$_sv_dir" diff --quiet -- "$(basename "$0")" 2>/dev/null \
-    || err 085 "stamp-version: this script has uncommitted edits -- commit them first"
-  _sv_desc=$(git -c safe.directory='*' -C "$_sv_dir" describe --tags --long 2>/dev/null)
-  _sv_tmp=$(mktemp "${TMPDIR:-/tmp}/my-handbrake.stamp.XXXXXX") || err 086 "stamp-version: mktemp failed"
-  cp -p "$_sv_self" "$_sv_tmp" 2>/dev/null
-  sed -e "s|^SCRIPT_COMMIT=.*|SCRIPT_COMMIT=\"$_sv_sha\"|" \
-      -e "s|^SCRIPT_RELEASE=.*|SCRIPT_RELEASE=\"$_sv_desc\"|" "$_sv_self" > "$_sv_tmp" \
-    || { rm -f "$_sv_tmp"; err 089 "stamp-version: could not rewrite the stamp"; }
-  grep -q "^SCRIPT_COMMIT=\"$_sv_sha\"\$" "$_sv_tmp" \
-    || { rm -f "$_sv_tmp"; err 090 "stamp-version: the rewritten file carries no stamp -- refusing to install it"; }
-  mv -f "$_sv_tmp" "$_sv_self" || { rm -f "$_sv_tmp"; err 091 "stamp-version: could not install the stamped file"; }
-  git -C "$_sv_dir" add -- "$(basename "$0")" || err 087 "stamp-version: git add failed"
-  git -C "$_sv_dir" commit -q --amend --no-edit || err 088 "stamp-version: git amend failed"
-  printf 'stamped SCRIPT_COMMIT=%s SCRIPT_RELEASE=%s -- HEAD is now %s\n' \
-    "$_sv_sha" "${_sv_desc:-<no tag yet>}" "$(git -C "$_sv_dir" rev-parse --short HEAD)"
+  _vs_n=$(git -c safe.directory='*' -C "$_vs_dir" rev-list --count "$_vs_rel..HEAD" 2>/dev/null)
+  if [ "$_vs_n" = 0 ]; then
+    printf '%s %s (%s: the %s release commit, build %s)\n' \
+      "$SCRIPT_NAME" "$SCRIPT_VERSION" "$_vs_rel" "$SCRIPT_VERSION" "$_vs_b"
+  else
+    printf '%s %s+%s (%s..%s: %s commit(s) past the %s release, unreleased, build %s)\n' "$SCRIPT_NAME" "$SCRIPT_VERSION" "$_vs_n" \
+      "$_vs_rel" "$(git -c safe.directory='*' -C "$_vs_dir" rev-parse --short HEAD)" "$_vs_n" "$SCRIPT_VERSION" "$_vs_b"
+  fi
 }
 
 ###########################################################################
@@ -1048,7 +994,8 @@ _stamp_version() {
 _RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits t_a_title_name_is_text_never_shell_code t_a_dvd_folders_name_is_text_never_shell_code t_ctp_names_the_film_of_a_file t_a_ctp_given_twice_or_without_its_text_is_an_error t_each_audio_track_is_taken_once t_a_file_is_encoded_without_a_title_number t_table_encodes_each_title_and_leaves_what_is_there t_table_names_a_title_that_fails_and_goes_on t_table_with_a_wrong_line_encodes_nothing t_table_says_when_a_film_is_shorter_than_its_title t_table_dry_run_encodes_nothing t_ctrl_c_ends_a_table_with_130 t_time_left_at_the_pace_so_far t_a_log_that_cannot_be_kept_fails_no_film
   t_an_old_film_stays_until_the_new_one_is_whole t_table_never_takes_one_title_for_another_on_a_full_disk
   t_table_leaves_a_film_that_another_run_writes t_table_takes_no_parameter_from_the_environment t_a_tag_is_text_never_shell_code
-  t_a_name_that_starts_with_a_dash_names_the_film t_an_unknown_title_in_an_unended_line_is_an_error"
+  t_a_name_that_starts_with_a_dash_names_the_film t_an_unknown_title_in_an_unended_line_is_an_error
+  t_version_counts_from_the_release"
 
 _rt_list() {
   for _rl_t in $_RT_TESTS; do
@@ -1109,6 +1056,34 @@ t_every_test_is_listed() {
   _listed=$(printf '%s\n' $_RT_TESTS | grep -c .)
   echo "# defined $_defined, listed $_listed"
   [ "$_defined" -eq "$_listed" ]
+}
+
+# The version line in a checkout: at an untagged release, past it, and as a
+# copy with no git and one in another tool's repo. The real case: the line
+# read "my-handbrake (commit 3ea4b68, build ...)", my-rollout took "(commit"
+# for the release's number, and no commit was ever installed.
+t_version_counts_from_the_release() {
+  _vg() { _vg_d="$1"; shift; git -C "$_vg_d" -c user.name=t -c user.email=t@example.invalid "$@" >/dev/null 2>&1; }
+  _vv() { "$1/my-handbrake" --version < /dev/null; }
+  _vr="$_rt_dir/own"; mkdir "$_vr" "$_rt_dir/nogit" "$_rt_dir/foreign" "$_rt_dir/bin" || return 1
+  _vg "$_vr" init && echo first > "$_vr/other" && _vg "$_vr" add other && _vg "$_vr" commit -m first || return 1
+  _v_on=$(git -C "$_vr" rev-parse --short HEAD)
+  sed -e 's/^SCRIPT_VERSION=.*/SCRIPT_VERSION="8.3"/' -e "s/^SCRIPT_COMMIT=.*/SCRIPT_COMMIT=\"$_v_on\"/" "$0" > "$_vr/my-handbrake" || return 1
+  chmod 755 "$_vr/my-handbrake"; _vg "$_vr" tag v8.2
+  _vg "$_vr" add my-handbrake && _vg "$_vr" commit -m "release 8.3" || return 1
+  _v_rel=$(git -C "$_vr" rev-parse --short HEAD); _v_at=$(_vv "$_vr")
+  echo more >> "$_vr/other"; _vg "$_vr" commit -a -m "one more" || return 1
+  _v_head=$(git -C "$_vr" rev-parse --short HEAD); _v_past=$(_vv "$_vr")
+  ln -s ../own/my-handbrake "$_rt_dir/bin/my-handbrake"; _v_link=$(_vv "$_rt_dir/bin")
+  cp "$_vr/my-handbrake" "$_rt_dir/nogit/"; _v_nogit=$(_vv "$_rt_dir/nogit")
+  _vg "$_rt_dir/foreign" init && cp "$_vr/my-handbrake" "$_rt_dir/foreign/" || return 1
+  _vg "$_rt_dir/foreign" add my-handbrake && _vg "$_rt_dir/foreign" commit -m copy && _vg "$_rt_dir/foreign" tag v9.9 || return 1
+  _v_foreign=$(_vv "$_rt_dir/foreign")
+  printf '# %s\n' "$_v_at" "$_v_past" "$_v_link" "$_v_nogit" "$_v_foreign"
+  case "$_v_at" in "my-handbrake 8.3 ($_v_rel: the 8.3 release commit, build "*) ;; *) return 1 ;; esac
+  case "$_v_past" in "my-handbrake 8.3+1 ($_v_rel..$_v_head: 1 commit(s) past the 8.3 release, unreleased, build "*) ;; *) return 1 ;; esac
+  case "$_v_nogit" in "my-handbrake 8.3 (commit $_v_on, build "*) ;; *) return 1 ;; esac
+  [ "$_v_link" = "$_v_past" ] && [ "$_v_foreign" = "$_v_nogit" ]
 }
 
 # Without the site file nothing is searched: not this site's search
@@ -1619,7 +1594,6 @@ encode_table() {
     case "$arg" in
       --help)       usage;;
       --version)    _version_string; exit 0;;
-      stamp-version) _stamp_version; exit 0;;
       -D|--debug)   DBG=1; VRB=1;;
       -V|--verbose) VRB=1;;
       -d|--dry)     DRY_RUN=1;;
