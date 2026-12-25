@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 099 == highest used errCode
+# 101 == highest used errCode
 
 NL="
 "
@@ -95,6 +95,8 @@ ________________________________________________________________________________
 [GLOBAL-PARAMETERS]
   --help        Show this text
   --run-tests [FILTER]  Run the built-in tests (TAP), only those whose name contains FILTER
+  --run-tests --list    Print the tests, one '<title> TAB <its function>' per line, and run none
+  --run-tests --titles <FILE>  Run the tests that FILE names by their titles, one per line
   -d|--dry      Only PRINT what /woud/ be done
   -D|--debug    To turn on DEBUG mode
   -V|--verbose  To turn on VERBOSE output
@@ -938,27 +940,54 @@ _stamp_version() {
 }
 
 ###########################################################################
-# --run-tests [FILTER]: the tests, in the order they run; FILTER picks the
-# ones whose name contains it. Each runs in a subshell with its own empty
-# directory $_rt_dir, prints its evidence as "# ..." lines, and its exit
-# status is the verdict. The output is TAP: the plan first, then one
-# "ok K - name" or "not ok K - name" per test.
+# --run-tests [FILTER] | --list | --titles FILE: the tests, in the order they
+# run; FILTER picks the ones whose title contains it. Each runs in a subshell
+# with its own empty directory $_rt_dir, prints its evidence as "# ..." lines,
+# and its exit status is the verdict. The output is TAP: the plan first, then
+# one "ok K - title" or "not ok K - title" per test, the counts last. A title is
+# its function's name; one that starts "the suite:" reads only this file.
 _RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits"
 
+_rt_list() {
+  for _rl_t in $_RT_TESTS; do
+    case "$_rl_t" in
+      t_every_test_is_listed) printf 'the suite: %s\t%s\n' "$_rl_t" "$_rl_t" ;;
+      *) printf '%s\t%s\n' "$_rl_t" "$_rl_t" ;;
+    esac
+  done
+}
+
 _run_tests() {
-  _rt_sel=""
-  for _rt_t in $_RT_TESTS; do case "$_rt_t" in *"$1"*) _rt_sel="$_rt_sel $_rt_t" ;; esac; done
-  # shellcheck disable=SC2086  # the test names, split on purpose
-  set -- $_rt_sel
-  echo "1..$#"
+  _rt_tab=$(printf '\t'); _rt_missing=0
+  case "$1" in
+    --list) _rt_list; return 0 ;;
+    --titles)
+      [ -r "$2" ] || err 100 "--run-tests --titles needs a file of titles, one per line: '$2' cannot be read"
+      # shellcheck disable=SC2016  # awk's fields
+      _rt_sel=$(_rt_list | env LC_ALL=C gawk -F '\t' 'FILENAME == ARGV[1] { want[$0]; next } $1 in want' "$2" -) || err 101
+      while IFS= read -r _rt_title; do
+        [ -z "$_rt_title" ] && continue
+        _rt_list | cut -f 1 | grep -xF -e "$_rt_title" >/dev/null && continue
+        echo "# no test is called '$_rt_title'"; _rt_missing=$((_rt_missing + 1))
+      done < "$2" ;;
+    *) # shellcheck disable=SC2016  # awk's fields
+       _rt_sel=$(_rt_list | env LC_ALL=C gawk -F '\t' -v "f=$1" 'index($1, f)') ;;
+  esac
+  echo "1..$(printf '%s' "$_rt_sel" | grep -c .)"
   _rt_k=0; _rt_failed=0
-  for _rt_t in "$@"; do
+  while IFS="$_rt_tab" read -r _rt_title _rt_t; do
+    [ -z "$_rt_t" ] && continue
     _rt_k=$((_rt_k + 1))
     _rt_dir=$(mktemp -d "${TMPDIR:-/tmp}/my-handbrake.test.XXXXXX") || err 098 "--run-tests: mktemp failed"
-    if ( "$_rt_t" ); then echo "ok $_rt_k - $_rt_t"; else echo "not ok $_rt_k - $_rt_t"; _rt_failed=$((_rt_failed + 1)); fi
+    if ( "$_rt_t" ) < /dev/null; then echo "ok $_rt_k - $_rt_title"; else echo "not ok $_rt_k - $_rt_title"; _rt_failed=$((_rt_failed + 1)); fi
     chmod -R u+rwx "$_rt_dir"; rm -rf "$_rt_dir"
-  done
-  [ "$_rt_failed" -eq 0 ]
+  done <<_EOF
+$_rt_sel
+_EOF
+  _rt_said=" >>> self-test: $((_rt_k - _rt_failed)) passed"
+  [ "$_rt_failed" -eq 0 ] || _rt_said="$_rt_said, $_rt_failed failed"
+  echo "$_rt_said"
+  [ "$_rt_failed" -eq 0 ] && [ "$_rt_missing" -eq 0 ]
 }
 
 # A farm as the site builds it, in $_rt_dir: global/ and local/ hold the

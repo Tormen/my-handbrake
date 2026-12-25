@@ -1,0 +1,2 @@
+# my-handbrake's commit gate (my-rollout gate): a test tied to a definition it depends on without naming it
+# <definition> TAB <test title> TAB <the case> -- py/my-rollout's README.md, "The commit gate"
