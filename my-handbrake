@@ -6,7 +6,7 @@ NL="
 "
 
 err() { local errCode="$1" msg="${2:-Please fix.}" exitCode="${3:-1}"
-    echo "${NL}ERROR $errCode [$exitCode]: $msg" 1>&2;
+    printf '%s\n' "${NL}ERROR $errCode [$exitCode]: $msg" 1>&2;
     exit "$exitCode";
 }
 
@@ -192,7 +192,7 @@ ________________________________________________________________________________
     ### ABOUT OUTPUT-FILENAME + EPISODE/SEASON NUMBERING ###
     --ctp<title_nr> <custom-target-part-string that will be assigned to \$CTP for title <title_nr>>
       To have title dependend custom string in variable \$CTP for usage in --output-fn
-      EXAMPLE: --ctp1 <xx> --ctp02 <yy>    ===>    set \$CTP to <xx> for title 1    &&    set \$CTP to <yy> for title 2
+      EXAMPLE: --ctp1 <xx> --ctp2 <yy>    ===>    set \$CTP to <xx> for title 1    &&    set \$CTP to <yy> for title 2
     --tag       <DVD_OUTPUT_FN_TAG>  -- only used if --output-fn is OMITTED ! See --output-fn !
     --output-fn <DVD_OUTPUT_FN>
       If parameter is omitted, then:
@@ -324,9 +324,24 @@ exit 0
 }
 
 
-dbg() { if [ $DBG ]; then if [ $# -eq 0 ]; then echo 1>&2; else local x_=; for x_ in "$@"; do echo "$x_" 1>&2; done; fi; fi; [ 0 -eq 0 ]; }
-vrb() { if [ $VRB ]; then if [ $# -eq 0 ]; then echo; else local x_=; for x_ in "$@"; do echo "$x_"; done; fi; fi; [ 0 -eq 0 ]; }
+dbg() { if [ $DBG ]; then if [ $# -eq 0 ]; then echo 1>&2; else local x_=; for x_ in "$@"; do printf '%s\n' "$x_" 1>&2; done; fi; fi; [ 0 -eq 0 ]; }
+vrb() { if [ $VRB ]; then if [ $# -eq 0 ]; then echo; else local x_=; for x_ in "$@"; do printf '%s\n' "$x_"; done; fi; fi; [ 0 -eq 0 ]; }
 
+
+# The texts of --ctp<title_nr>, one "<nr> <text>" per line: a name is kept and
+# read back as data, so nothing in it is ever run as shell code.
+CTP_TEXTS=""
+
+ctp_set() { # NR TEXT
+  [ -n "$2" ] || err 054 "--ctp<title_nr> needs parameter. Please check."
+  case "$2" in *"$NL"*) err 053 "The text of --ctp$1 has more than one line. Please check." ;; esac
+  [ -z "$(ctp_of "$1")" ] || err 067 "You provided --ctp$1 multiple times. Please check."
+  CTP_TEXTS="$CTP_TEXTS$1 $2$NL"
+}
+
+ctp_of() { # NR
+  printf '%s' "$CTP_TEXTS" | env LC_ALL=C sed -n "s/^$1 //p"
+}
 
 strip_opt_leading_zero() { [ -n "$1" ] && echo "$1"|sed -e 's/^0*//'; }
 format_as_2_digits() { if [ -n "$1" ]; then echo "$1"|env LC_ALL=C gawk -b "{if (/^[0-9]*$/){printf(\"%02d\",\"$1\")}else{printf(\"%s\",\"$1\")}}"; fi; }
@@ -356,7 +371,7 @@ eject_cmd() {
 }
 
 
-do_eject() { [ $DO_EJECT ] || return; [ "$1" = "exit" ] && do_exit=1 || do_exit=; msg="$2";
+do_eject() { [ $DO_EJECT ] || return 0; [ "$1" = "exit" ] && do_exit=1 || do_exit=; msg="$2";
   echo;
   echo "  > EJECTING '$DVD_DIR' $2...";
   eject_cmd; rc="$?"; # last trial
@@ -392,6 +407,7 @@ get_scan() {
 # as this seems a common pattern in DVDs from TV recorders!
 #
 get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_titles="$2";
+  DVD_DIR_NAME="${DVD_DIR%/}"; DVD_DIR_NAME="${DVD_DIR_NAME##*/}" # for the default DVD_OUTPUT_FN
   local output_fn=;
   local raw="$( get_scan )"
   dbg "DBG get_titles: raw:" "$raw" "DBG: ^^^^^^^^^^^^^^^^^^^^^";
@@ -454,9 +470,11 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
      TITLE_NR_2DIGIT="$(format_as_2_digits "$TITLE_NR")"
      TITLE_COUNT_2DIGIT="$(format_as_2_digits "$TITLE_COUNT")"
      duration="$(echo "$this_title"|sed -n 's/.* + duration: \([0-9][0-9]:[0-9][0-9]\):[0-9][0-9]$/\1/p')"
-     audio="$(echo "$this_title"|sed -n '/^  + audio tracks:/,/^\(  \)\?+ /p'|sed -n 's/^    + \([1-9][0-9]*\).*/\1/p'|xargs echo|env LC_ALL=C gawk -b '{gsub(" ",","); print $0}' )"
-     sub="$(echo "$this_title"|sed -n '/^  + subtitle tracks:/,/^\(  \)\?+ /p'|sed -n 's/^    + \([1-9][0-9]*\).*/\1/p'|xargs echo|env LC_ALL=C gawk -b '{gsub(" ",","); print $0}' )"
+     # -E: a BRE of macOS's sed has no \? -- the range then ran on into the subtitles, whose numbers counted as audio tracks
+     audio="$(echo "$this_title"|sed -n -E '/^  [+] audio tracks:/,/^(  )?[+] /p'|sed -n 's/^    + \([1-9][0-9]*\).*/\1/p'|xargs echo|env LC_ALL=C gawk -b '{gsub(" ",","); print $0}' )"
+     sub="$(echo "$this_title"|sed -n -E '/^  [+] subtitle tracks:/,/^(  )?[+] /p'|sed -n 's/^    + \([1-9][0-9]*\).*/\1/p'|xargs echo|env LC_ALL=C gawk -b '{gsub(" ",","); print $0}' )"
      use=""; case "$MODE" in FILE) use=1;; DVD) DVD_decideIfTitleIsSelected && use=1;; esac
+     [ -z "$audio" ] && audio=_; # an empty column would move the next one into its place
      [ -z "$sub" ] && { sub=_; dbg "WARNING: title $TITLE_NR: No subtitles found!"; }
      #There CAN be no-audio [ -z "$audio" ] && err 025 "Missing value for 'audio'. No sound ??"
      [ -z "$duration" ] && err 026 "Missing value for 'duration'. No duration ??"
@@ -464,7 +482,7 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
      dbg "${dbgPfx}TITLE_NR:'$TITLE_NR' duration:'$duration' audio:'$audio' subtitles:'$sub' -- use='$use'";
 
      # first ensure to print title - if we should echo_ALL_titles:
-     [ -z "$do_not_echo_ALL_titles" ] && printf "$input_nr\t$TITLE_NR\t$duration\t$audio\t$sub\n"
+     [ -z "$do_not_echo_ALL_titles" ] && printf '%s\t%s\t%s\t%s\t%s\n' "$input_nr" "$TITLE_NR" "$duration" "$audio" "$sub"
 
      # continue if we should /use/ this TITLE:
      [ -z "$use" ] && last_title_nr="$TITLE_NR" && TITLE_COUNT=$(( $TITLE_COUNT - 1 )) && continue;
@@ -500,7 +518,7 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
          fi;
 
          # prepare '$CTP' with TITLE SPECIFIC string for this TITLE_NR ! (see --ctp<TITLE_NR>)
-         eval "CTP=\"\$CTP$TITLE_NR\"" && dbg "DBG get_titles: Using \$CTP '$CTP' (from CTP$TITLE_NR).";
+         CTP="$(ctp_of "$TITLE_NR")"; dbg "DBG get_titles: Using \$CTP '$CTP' (from --ctp$TITLE_NR).";
 
          # set output_fn:
          dbg "DBG get_titles: eval \"output_fn='$DVD_OUTPUT_FN'\""
@@ -522,17 +540,17 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
 
      dbg "${dbgPfx}\"input_nr\" \"TITLE_COUNT\" \"TITLE_NR\" \"duration\" \"audio\" \"sub\"" # audio_tracks sub_tracks
      dbg "${dbgPfx}\"output_fn\""
-     res="$(printf "$input_nr\t$TITLE_COUNT\t$TITLE_NR\t$duration\t$audio\t$sub\n$output_fn\n")";
+     res="$(printf '%s\t%s\t%s\t%s\t%s\t%s\n%s\n' "$input_nr" "$TITLE_COUNT" "$TITLE_NR" "$duration" "$audio" "$sub" "$output_fn")";
      [ -z "$TITLES_LIST" ] && TITLES_LIST="$res" || TITLES_LIST="$TITLES_LIST${NL}$res"
-     echo_res="$(printf "$input_nr\t$TITLE_COUNT\t$TITLE_NR\t$duration\t$audio\t$sub\t$output_fn\n")";
+     echo_res="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$input_nr" "$TITLE_COUNT" "$TITLE_NR" "$duration" "$audio" "$sub" "$output_fn")";
      [ -z "$ECHO_TITLES_LIST" ] && ECHO_TITLES_LIST="$echo_res" || ECHO_TITLES_LIST="$ECHO_TITLES_LIST${NL}$echo_res"
      TITLES_LIST_CNT=$(( $TITLES_LIST_CNT + 1 ));
      [ -z "$SELECTED_TITLE_NRS" ] && SELECTED_TITLE_NRS="$TITLE_NR" || SELECTED_TITLE_NRS="$SELECTED_TITLE_NRS $TITLE_NR"
 
      if [ $DO_GAP_ANALYSIS -eq 1  -a  $gap_cnt -eq 1 ]; then # VIDEO DVDs from Panasonic TV DVD Recorder show each title 2x with gap of 1 title !
        dbg "${dbgPfx}DO_GAP_ANALYSIS: GAP_CNT == 1 --> collecting titles AFTER GAP"
-       res="$(printf "$input_nr\t$corresponding_title_count_before_gap\t$corresponding_title_nr_before_gap\t$duration\t$audio\t$sub\n$corresponding_output_fn\n")";
-       echo_res="$(printf "$input_nr\t$corresponding_title_count_before_gap\t$corresponding_title_nr_before_gap\t$duration\t$audio\t$sub\t$corresponding_output_fn\n")";
+       res="$(printf '%s\t%s\t%s\t%s\t%s\t%s\n%s\n' "$input_nr" "$corresponding_title_count_before_gap" "$corresponding_title_nr_before_gap" "$duration" "$audio" "$sub" "$corresponding_output_fn")";
+       echo_res="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$input_nr" "$corresponding_title_count_before_gap" "$corresponding_title_nr_before_gap" "$duration" "$audio" "$sub" "$corresponding_output_fn")";
        [ -z "$title_list_after_gap" ] && title_list_after_gap="$res" || title_list_after_gap="$title_list_after_gap${NL}$res"
        [ -z "$echo_title_list_after_gap" ] && echo_title_list_after_gap="$echo_res" || echo_title_list_after_gap="$echo_title_list_after_gap${NL}$echo_res"
        title_list_after_gap_cnt=$(( $title_list_after_gap_cnt + 1 ));
@@ -569,7 +587,7 @@ get_titles() { local do_not_echo_filtered_titles="$1"; local do_not_echo_ALL_tit
     fi
   fi;
 
-  [ -z "$do_not_echo_filtered_titles" ] && echo ">>> $TITLES_LIST_CNT $( [ "$MODE" = "DVD" ] && echo "FILTERED TITLE(S): $SELECTED_TITLE_NRS of '$DVD_DIR'" || echo "FILE(s)" ):${NL}$TITLES_LIST_HEADER${NL}$ECHO_TITLES_LIST";
+  [ -z "$do_not_echo_filtered_titles" ] && printf '%s\n' ">>> $TITLES_LIST_CNT $( [ "$MODE" = "DVD" ] && echo "FILTERED TITLE(S): $SELECTED_TITLE_NRS of '$DVD_DIR'" || echo "FILE(s)" ):${NL}$TITLES_LIST_HEADER${NL}$ECHO_TITLES_LIST";
   [ $DBG ] && echo "${NL}^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^";
   [ 1 -eq 1 ]
 }
@@ -594,7 +612,7 @@ __HIHAH__
 )"
 
   ### PARAMETER TUNING:
-  [ "$MODE" = "FILE" -o -z "$title" ]       && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --title / /')";     # REMOVE PARAM --title (in FILE mode or without $title)
+  [ "$MODE" = "FILE" -o -z "$title" ]       && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --title $title / /')"; # REMOVE PARAM --title (in FILE mode or without $title)
   [ "$MODE" != "DVD" ]                      && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --no-dvdnav / /')"; # REMOVE PARAM --no-dvdnav (NOT DVD mode)
 
   [ "$audio" = "_" -o -z "$audio" ]         && cmdstr_4_eval="$(echo "$cmdstr_4_eval"|sed -e 's/ --audio "$audio"/ --all-audio/')"; # ALL audio tracks!
@@ -627,10 +645,10 @@ __HIHAH__
         now="$(date +"%Y-%m-%d_%H%M.%S")";
         if [ -z "$VRB" ]; then
           eval "echo \"  > $now | encode via: $tmp\"" | tee "$logfile" || err 056 "FAILED to create logfile '$logfile'. Please check."
-          echo "  > $now | less +F '$logfile'";
+          printf '%s\n' "  > $now | less +F '$logfile'";
         else # DBG="", VRB=1
           eval "echo \"  > $now | encode via: $tmp\"" | tee "$logfile" || err 056 "FAILED to create logfile '$logfile'. Please check."
-          echo "    To see progress:${NL}    less +F '$logfile'";
+          printf '%s\n' "    To see progress:${NL}    less +F '$logfile'";
         fi
       else
         eval "echo \"  > $(date +"%Y-%m-%d_%H%M.%S") | encode via: $tmp\""
@@ -658,45 +676,37 @@ __HIHAH__
     TEMPFILES="$TEMPFILES${NL}$logfile" # only do this here to KEEP logfile in case of FAILURE :)
 
     mv "$output" "$output_orig" || err 010 "Failed to move '$output' -> '$output_orig'. Not sure why :/"
-    TEMPFILES="$(echo "$TEMPFILES"|env LC_ALL=C gawk -b -v "x=$output" '{if ($0 !=x)print $0}')"
+    TEMPFILES="$(printf '%s\n' "$TEMPFILES"|grep -vxF -e "$output")"
     cp "$logfile" "$LAST_LOGFILE" || err 032
     dbg "DBG encode $context: Done (successfully) with encode! TEMPFILES='$TEMPFILES'"
     echo "$tmpstr Logfile:    less '$LAST_LOGFILE'"
-    dbg "DBG sleeping 3 to increase probability that eject works (??)"
-    sleep 3;
+    [ -z "$DO_EJECT" ] || { dbg "DBG sleeping 3 to increase probability that eject works (??)"; sleep 3; }
   fi
 }
 
 
 
 get_encode() {
-
-  NOW="$(date +"%Y-%m-%d %H-%M-%S")";
-  local tmpFile="/tmp/my-handbrake_${NOW}_$$___encode____titles.log"
-
-  [ -z "$TEMPFILES" ] && TEMPFILES="$tmpFile" || TEMPFILES="$TEMPFILES${NL}$tmpFile"
-
-  #get_titles "do_not_echo_filtered_titles" || err 021 "Failed to call get_titles."
   get_titles || err 057 "Failed to call get_titles."
-  echo "$TITLES_LIST" >"$tmpFile"   || err 022 "Failed to create tempfile '$tmpFile'."
-  [ "$(cat "$tmpFile")" = "$TITLES_LIST" ] || err 023 "Missmatch found between content of tempfile '$tmpFile':
-@@@$(cat "$tmpFile")@@@
-and the TITLES_LIST variable:
-@@@$TITLES_LIST@@@"
-
   dbg "=================================================================================";
   dbg "DBG get_encode: TEMPFILES=@@@$TEMPFILES@@@ TITLES_LIST_CNT='$TITLES_LIST_CNT' TITLES_LIST=
-$(cat "$tmpFile")
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+$TITLES_LIST
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+  [ "$TITLES_LIST_CNT" -gt 0 ] || err 034 "No title to encode of '$INPUT_PATH'."
 
   # parameter for encode():
   local context=; local cmdstr_name=; local input=; local output=;
-  local input_nr=; local title_nr=; local duration=; local audio=; local subtitles=; local output_fn=;
-  local input_nr_2="$(format_as_2_digits $input_nr)";
+  local input_nr=; local title_count=; local title_nr=; local duration=; local audio=; local subtitles=; local output_fn=;
+  local input_nr_2=; local rc=0;
   local i=0;
-  while read input_nr title_count title_nr duration audio subtitles <&3; do
-    read output_fn <&3 || err 034
+  # Two lines of TITLES_LIST each, read by sed: HandBrakeCLI reads stdin, so the
+  # loop cannot have it (http://mywiki.wooledge.org/BashFAQ/089).
+  while [ $i -lt "$TITLES_LIST_CNT" ]; do
     i=$(( $i + 1 ));
+    read -r input_nr title_count title_nr duration audio subtitles <<_EOF
+$(printf '%s\n' "$TITLES_LIST"|sed -n "$(( 2 * i - 1 ))p")
+_EOF
+    output_fn="$(printf '%s\n' "$TITLES_LIST"|env LC_ALL=C sed -n "$(( 2 * i ))p")"
     dbg; dbg "___________________________________________________________________________________________________________________________________________";
     dbg "DBG get_encode: [LOOP i=$i] input_nr='$input_nr'(${MODE}_NR) title_count='$title_count' title_nr='$title_nr' duration='$duration' audio='$audio' subtitles='$subtitles' output_fn='$output_fn'";
 
@@ -713,9 +723,9 @@ $(cat "$tmpFile")
     quality="$ENCODE_QUALITY"
 
     echo ">>> $context $duration..."; dbg
-    [ "$MODE" = "FILE" ] && echo "   '$INPUT_PATH'"
+    [ "$MODE" = "FILE" ] && printf '%s\n' "   '$INPUT_PATH'"
     if [ -n "$ENCODE_ONLY" ]; then
-      if echo "$output_fn"|grep -iq "$ENCODE_ONLY"; then
+      if printf '%s\n' "$output_fn"|grep -i -e "$ENCODE_ONLY" >/dev/null; then
           [ $VRB ] && vrb "  > Encoding because output_fn '$output_fn' *IS* matching ENCODE_ONLY grep pattern '$ENCODE_ONLY' (provided by --only)!"
       else
           [ $VRB ] && vrb "  > Skipping output_fn '$output_fn' *NOT* matching ENCODE_ONLY grep pattern '$ENCODE_ONLY' (provided by --only)!" || echo "  > Skipping..."
@@ -724,10 +734,10 @@ $(cat "$tmpFile")
     fi
     if [ -e "$output" ]; then # this is a feature, not a bug (to NOT use [ -s ... ] because we might touch encoded files to keep a record after we moved them on to bigger storage
       if [ -z "$ENCODE_FORCE_OVERWRITE_EXISTING" ]; then # skip if $output exists!
-        echo "  > Skipping already existing '$output'!"
+        printf '%s\n' "  > Skipping already existing '$output'!"
         continue;
       else
-        echo "  > You provided --force-overwrite --> REMOVING OLD file '$output'";
+        printf '%s\n' "  > You provided --force-overwrite --> REMOVING OLD file '$output'";
         rm "$output" || err 019 "Failed to remove existing output file '$output'. We tried to remove, as --force-overwrite was set."
       fi;
     fi;
@@ -737,12 +747,7 @@ $(cat "$tmpFile")
     encode "$context" "$cmdstr_name" "$input" "$output" "$title_nr" "$subtitles" "$audio" "$quality"
     rc=$?
     dbg "DBG get_encode: [LOOP i=$i] encode context='$context': DONE [RC=$rc] - TEMPFILES='$TEMPFILES'".
-  done 3<"$tmpFile"
-  # </dev/null, because: HandBrakeCLI reads stdin (probably to check if interactive shell, because with </dev/null, the progress output disappears)
-  # SEE: http://mywiki.wooledge.org/BashFAQ/089
-
-  rm -f "$tmpFile" || err 024 "Failed removing tempfile '$tmpFile'."
-  TEMPFILES="$(echo "$TEMPFILES"|env LC_ALL=C gawk -b -v "x=$tmpFile" '{if ($0!=x)print $0}')"
+  done
 
   dbg "DBG get_encode: DONE (with LOOP) [RC=$rc] - TEMPFILES='$TEMPFILES'"
   return $rc
@@ -813,9 +818,9 @@ TEMPFILES=; # newline separated list of tempfiles
 _cleanup_() { local rc=$?;
     [ $CLEANUP_DONE ] && return || dbg ">>> CLEANUP! ($rc) [$@] - TEMPFILES='$TEMPFILES'"
     if [ -z "$DO_CLEANUP" ]; then
-      [ -n "$TEMPFILES" ] && { echo; echo "ATTENTION: KEEPING THE TEMPFILE(s):"; echo "$TEMPFILES"|while read a; do echo "      '$a'"; done; }
+      [ -n "$TEMPFILES" ] && { echo; echo "ATTENTION: KEEPING THE TEMPFILE(s):"; printf '%s\n' "$TEMPFILES"|while IFS= read -r a; do printf '%s\n' "      '$a'"; done; }
     else
-      [ -n "$TEMPFILES" ] && { vrb; vrb ">>> CLEANUP: Removing (!)"; echo "$TEMPFILES"|while read a; do rm -f "$a"; vrb "      '$a'"; done; vrb; TEMPFILES=; }
+      [ -n "$TEMPFILES" ] && { vrb; vrb ">>> CLEANUP: Removing (!)"; printf '%s\n' "$TEMPFILES"|while IFS= read -r a; do rm -f "$a"; vrb "      '$a'"; done; vrb; TEMPFILES=; }
     fi
     CLEANUP_DONE=1
     exit $rc; # return does not suffice
@@ -946,7 +951,7 @@ _stamp_version() {
 # and its exit status is the verdict. The output is TAP: the plan first, then
 # one "ok K - title" or "not ok K - title" per test, the counts last. A title is
 # its function's name; one that starts "the suite:" reads only this file.
-_RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits"
+_RT_TESTS="t_every_test_is_listed t_no_site_conf_searches_nowhere t_site_conf_gives_the_search_dir t_site_conf_unreadable_is_an_error t_site_conf_cannot_tell_is_an_error t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits t_a_title_name_is_text_never_shell_code t_a_dvd_folders_name_is_text_never_shell_code t_ctp_names_the_film_of_a_file t_a_ctp_given_twice_or_without_its_text_is_an_error t_each_audio_track_is_taken_once t_a_file_is_encoded_without_a_title_number"
 
 _rt_list() {
   for _rl_t in $_RT_TESTS; do
@@ -1071,6 +1076,123 @@ t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits() {
   case "$_rc:$_o" in 1:*"ERROR 099 [1]: cannot tell whether '$_rt_dir/refused/site.conf' is there (the system says: Operation not permitted)"*) ;; *) return 1 ;; esac
 }
 
+# This tool in $_rt_dir with a site of its own: a stand-in for HandBrakeCLI that
+# shows two titles of 42:47 and 43:13 (a real disc's scan, cut), keeps the
+# arguments of each encode in calls and writes the film. A disc, dvd/VIDEO_TS.
+_rt_site() {
+  mkdir -p "$_rt_dir/dvd/VIDEO_TS" "$_rt_dir/films" "$_rt_dir/home" || return 1
+  _rt_farm my-handbrake.conf.GLOBAL my-handbrake.conf || return 1
+  printf 'CONFIG_SEARCH_DIR="%s"\n' "$_rt_dir/farm" > "$_rt_dir/site.conf" || return 1
+  sed "s|^SITE_CONF=.*|SITE_CONF=\"$_rt_dir/site.conf\"|" "$0" > "$_rt_dir/my-handbrake" && chmod 755 "$_rt_dir/my-handbrake" || return 1
+  cat > "$_rt_dir/global/my-handbrake.conf" <<_EOF
+c_HandBrakeCLI="$_rt_dir/HandBrakeCLI"
+MY_DEFAULT_PRESET="tvDVD"; MY_DEFAULT_QUALITY=23
+MY_PRESET_tvDVD='\$c_HandBrakeCLI
+--input  \\"\$input\\"
+--title \$title ### the title
+--output \\"\$output\\"
+--audio \\"\$audio\\"
+--subtitle \\"\$subtitles\\"
+'
+OUTPUT_DIR___FILE=""; OUTPUT_DIR___DVD="$_rt_dir/films"; LAST_LOGFILE="$_rt_dir/last.log"
+get_output_suffix() { OUTPUT_SUFFIX="mkv"; }
+_EOF
+  cat > "$_rt_dir/HandBrakeCLI" <<'_EOF'
+#!/bin/dash
+here=$(dirname "$0")
+[ "$1 $2" = "-t 0" ] && { cat "$here/scan"; exit 0; }
+printf '%s\n' "--- call" "$@" >> "$here/calls"
+while [ $# -gt 0 ]; do [ "$1" = "--output" ] && printf film > "$2"; shift; done
+_EOF
+  chmod 755 "$_rt_dir/HandBrakeCLI" || return 1
+  cat > "$_rt_dir/scan" <<'_EOF'
++ title 2:
+  + duration: 00:42:47
+  + audio tracks:
+    + 1, Unknown (AC3, 2.0 ch, 256 kbps) (iso639-2: und), 48000Hz, 256000bps
+  + subtitle tracks:
+    + 1, Unknown (4:3) [VOBSUB]
++ title 3:
+  + duration: 00:43:13
+  + audio tracks:
+    + 1, Unknown (AC3, 2.0 ch, 256 kbps) (iso639-2: und), 48000Hz, 256000bps
+  + subtitle tracks:
+    + 1, Unknown (4:3) [VOBSUB]
+
+HandBrake has exited.
+_EOF
+}
+
+# Run that tool in $_rt_dir/home on "$@": _o is what it says, _rc how it ends.
+_rt_run() {
+  _o=$(cd "$_rt_dir/home" && ../my-handbrake "$@" 2>&1); _rc=$?
+  printf '%s\n' "$_o" "rc $_rc" | sed 's/^/# /'
+}
+
+# The real case: a name read from a DVD's menu can hold anything. Given as
+# --ctp2 it names the film as it is: nothing in it is run, none of it is a
+# conversion of printf's, and no blank or backslash is lost.
+t_a_title_name_is_text_never_shell_code() {
+  _rt_site || return 1
+  # shellcheck disable=SC2016  # a name, not to be expanded
+  _name='x $(touch pwned) `touch pwned` 100%s "q"  a\\tb '
+  # shellcheck disable=SC2016  # the tool expands $CTP
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2 "$_name" --output-fn '$CTP' encode tvDVD
+  find "$_rt_dir/films" "$_rt_dir/home" -type f | sed 's/^/# made: /'
+  [ "$_rc" -eq 0 ] && [ -f "$_rt_dir/films/$_name.mkv" ] && [ -z "$(ls "$_rt_dir/home")" ] \
+    && [ "$(find "$_rt_dir/films" -type f | grep -c .)" -eq 1 ]
+}
+
+# Without --output-fn the DVD folder's own name starts the film's.
+t_a_dvd_folders_name_is_text_never_shell_code() {
+  _rt_site || return 1
+  # shellcheck disable=SC2016  # a name, not to be expanded
+  _name='5%d $(touch pwned) $HOME'
+  mv "$_rt_dir/dvd" "$_rt_dir/$_name" || return 1
+  _rt_run dvd "$_rt_dir/$_name/" --titles 2 encode tvDVD
+  find "$_rt_dir/films" "$_rt_dir/home" -type f | sed 's/^/# made: /'
+  [ "$_rc" -eq 0 ] && [ -f "$_rt_dir/films/${_name}_TITLE_#2.mkv" ] && [ -z "$(ls "$_rt_dir/home")" ]
+}
+
+# --ctp<file_nr> names the film of that file; it always ended as "multiple times".
+t_ctp_names_the_film_of_a_file() {
+  _rt_site || return 1
+  : > "$_rt_dir/home/in.vob"
+  # shellcheck disable=SC2016  # the tool expands $CTP
+  _rt_run file in.vob --ctp1 'Quiz 100%s' --output-fn '$CTP' -- encode tvDVD
+  [ "$_rc" -eq 0 ] && [ -f "$_rt_dir/home/Quiz 100%s.mkv" ]
+}
+
+# A real disc's title with one audio and one subtitle track: the film gets the
+# audio track once -- it was asked for as 1,1 and so was in every film twice.
+t_each_audio_track_is_taken_once() {
+  _rt_site || return 1
+  _rt_run dvd "$_rt_dir/dvd" --titles 2,3 encode tvDVD
+  grep -A 1 '^--audio$' "$_rt_dir/calls" | sed 's/^/# /'
+  [ "$_rc" -eq 0 ] && [ "$(grep -c '^--- call' "$_rt_dir/calls")" -eq 2 ] \
+    && [ "$(grep -A 1 '^--audio$' "$_rt_dir/calls" | grep -cx 1)" -eq 2 ]
+}
+
+# A file has no title to choose: neither --title nor its number is handed on.
+t_a_file_is_encoded_without_a_title_number() {
+  _rt_site || return 1
+  : > "$_rt_dir/home/in.vob"
+  _rt_run file in.vob --output-fn out -- encode tvDVD
+  sed 's/^/# /' "$_rt_dir/calls"
+  [ "$_rc" -eq 0 ] && [ "$(sed -n 2,4p "$_rt_dir/calls" | tr '\n' ' ')" = "--input in.vob --output " ]
+}
+
+t_a_ctp_given_twice_or_without_its_text_is_an_error() {
+  _rt_site || return 1
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2 One --ctp3 Two --ctp2 Three encode tvDVD
+  case "$_rc:$_o" in 1:*"ERROR 067 [1]: You provided --ctp2 multiple times"*) ;; *) return 1 ;; esac
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2
+  case "$_rc:$_o" in 1:*"ERROR 054 [1]"*) ;; *) return 1 ;; esac
+  _rt_run dvd "$_rt_dir/dvd" --titles 2 --ctp2 "One${NL}Two" encode tvDVD
+  case "$_rc:$_o" in 1:*"ERROR 053 [1]"*) ;; *) return 1 ;; esac
+  [ ! -e "$_rt_dir/calls" ]
+}
+
 [ "$1" = "--run-tests" ] && { shift; _run_tests "$@"; exit $?; }
 
 # pre-parsing -- GLOBAL-PARAMETERS LOOP - check only for IMPORTANT global params before actually parsing parameters
@@ -1125,16 +1247,7 @@ t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits() {
         while [ 1 ]; do
           case "$1" in --|encode) break;; # either with -- or with 'encode' CMD: stop parsing for VIDEOFILES / parameters
                        --tag)       shift; FILE_OUTPUT_FN_TAG="$1";   [ -z "$1" ] && err 058 "Missing parameter for --tag."; shift; ;;
-                       --ctp[1-9]|--ctp[1-9][0-9]|--ctp[1-9][0-9][0-9])
-                                                                   nr="$(echo "$1"|sed -n 's/^--ctp\([1-9][0-9]*\)$/\1/p')";
-                                                                   [ -z "$nr" ] && err 059 "Invalid parameter '$1'. Please check.";
-                                                                   shift;
-                                                                   [ -z "$1" ] && err 060 "--ctp<title_nr> needs parameter. Please check.";
-                                                                   tmp="CTP$nr";
-                                                                   eval "a=\"$tmp\""; #echo "nr=$nr: a='$a' tmp='$tmp'";
-                                                                   [ -n "$a" ] && err 068 "You provided --ctp$nr multiple times. Please check.";
-                                                                   dbg "DBG: Setting CTP$nr=\"$1\""
-                                                                   eval "CTP$nr=\"$1\""; shift; ;;
+                       --ctp[1-9]|--ctp[1-9][0-9]|--ctp[1-9][0-9][0-9]) ctp_set "${1#--ctp}" "$2"; shift; shift; ;;
                        --sub)     shift; FILE_SUB="$1";            [ -z "$1" ] && err 079 "Missing parameter for --sub."; shift; ;;
                        --audio)   shift; FILE_AUDIO="$1";          [ -z "$1" ] && err 080 "Missing parameter for --audio."; shift; ;;
                        --output-fn) shift; FILE_OUTPUT_FN="$1";    [ -z "$1" ] && err 038 "Missing parameter for --output-fn."; shift; ;;
@@ -1180,16 +1293,7 @@ t_site_conf_refused_by_the_system_is_an_error_whatever_the_mode_bits() {
                           DVD_EPISODE=$(( $DVD_EPISODE + 0 )) 2>/dev/null || err 047 "EPISODE number seems not to be a simple number ?! - maybe a leading 0 ?"
                           ;;
                         --tag)       shift; DVD_OUTPUT_FN_TAG="$1";   [ -z "$1" ] && err 052 "Missing parameter for --tag."; shift; ;;
-                        --ctp[1-9]|--ctp[1-9][0-9]|--ctp[1-9][0-9][0-9])
-                                                                   nr="$(echo "$1"|sed -n 's/^--ctp\([1-9][0-9]*\)$/\1/p')";
-                                                                   [ -z "$nr" ] && err 053 "Invalid parameter '$1'. Please check.";
-                                                                   shift;
-                                                                   [ -z "$1" ] && err 054 "--ctp<title_nr> needs parameter. Please check.";
-                                                                   tmp="\$CTP$nr";
-                                                                   eval "a=\"$tmp\""; #echo "nr=$nr: a='$a' tmp='$tmp'";
-                                                                   [ -n "$a" ] && err 067 "You provided --ctp$nr multiple times. Please check.";
-                                                                   dbg "DBG: Setting CTP$nr=\"$1\""
-                                                                   eval "CTP$nr=\"$1\""; shift; ;;
+                        --ctp[1-9]|--ctp[1-9][0-9]|--ctp[1-9][0-9][0-9]) ctp_set "${1#--ctp}" "$2"; shift; shift; ;;
                         --output-fn) shift; DVD_OUTPUT_FN="$1";    [ -z "$1" ] && err 046 "Missing parameter for --output-fn."; shift; ;;
 
                         --sub)     shift; DVD_SUB="$1";            [ -z "$1" ] && err 043 "Missing parameter for --sub."; shift; ;;
@@ -1308,14 +1412,13 @@ case "$MODE" in
   DVD)
     get_output_suffix "$ENCODE_CMDSTR_NAME"; dbg "DBG: Set OUTPUT_SUFFIX='$OUTPUT_SUFFIX'"
     if [ -z "$DVD_OUTPUT_FN" ]; then
-      DVD_OUTPUT_FN="$( echo "/${DVD_DIR}/"|sed -n 's|.*/\([^/]*\)/\+$|\1|p' )_\${DVD_EPISODE_STR}${DVD_OUTPUT_FN_TAG}.$OUTPUT_SUFFIX";
+      DVD_OUTPUT_FN="\${DVD_DIR_NAME}_\${DVD_EPISODE_STR}${DVD_OUTPUT_FN_TAG}.$OUTPUT_SUFFIX";
       dbg "DBG: Setting DVD_OUTPUT_FN using DVD_DIR '$DVD_DIR': '$DVD_OUTPUT_FN'";
     else
       # if DVD_OUTPUT_FN does NOT end yet with OUTPUT_SUFFIX: add it:
-      DVD_OUTPUT_FN="$( echo "$DVD_OUTPUT_FN"|env LC_ALL=C gawk -v SFX="$OUTPUT_SUFFIX" -b '{if (match($0,"[.]"SFX"$")){print $0}else{print $0"."SFX}}' )"
+      DVD_OUTPUT_FN="$( printf '%s\n' "$DVD_OUTPUT_FN"|env LC_ALL=C gawk -v SFX="$OUTPUT_SUFFIX" -b '{if (match($0,"[.]"SFX"$")){print $0}else{print $0"."SFX}}' )"
       dbg "DBG: Setting DVD_OUTPUT_FN using OUTPUT_SUFFIX '$OUTPUT_SUFFIX': '$DVD_OUTPUT_FN'";
     fi
-    [ -z "$DVD_OUTPUT_FN" ] && err 016 "Missing DVD_OUTPUT_FN. Not sure why... Check: echo \"/${DVD_DIR}/\"|sed -n 's|.*/\\([^/]*\\)/\\+$|\\1|p'";
 
     [ -d "$OUTPUT_DIR___DVD" ] || err 017 "OUTPUT_DIR___DVD '$OUTPUT_DIR___DVD' (see CONF_FILE '$CONF_FILE') NOT FOUND!"
     DVD_OUTPUT_FN="$OUTPUT_DIR___DVD/$DVD_OUTPUT_FN"
@@ -1377,11 +1480,11 @@ case "$MODE" in
     while [ $FILE_NR -lt $TOTAL_INPUT_CNT ]; do
       FILE_NR=$(( $FILE_NR + 1 )); INPUT_IDX="$FILE_NR"
 
-      INPUT_PATH="$(echo "$VIDEOFILES"|sed -n "${FILE_NR}p")" || err 036 # we use this INSTEAD of <<_eof_ as this stdin based appproach breaks when HandBrakeCli is called!
+      INPUT_PATH="$(printf '%s\n' "$VIDEOFILES"|env LC_ALL=C sed -n "${FILE_NR}p")" || err 036 # we use this INSTEAD of <<_eof_ as this stdin based appproach breaks when HandBrakeCli is called!
       [ -z "$INPUT_PATH" ] && err 033 "FILE_NR='$FILE_NR', TOTAL_INPUT_CNT='$TOTAL_INPUT_CNT'"
 
       # prepare '$CTP' with TITLE SPECIFIC string for this title_nr ! (see --ctp<title_nr>)
-      eval "CTP=\"\$CTP$FILE_NR\"" && dbg "~~~ [FILE LOOP] Using \$CTP '$CTP' (from CTP$FILE_NR).";
+      CTP="$(ctp_of "$FILE_NR")"; dbg "~~~ [FILE LOOP] Using \$CTP '$CTP' (from --ctp$FILE_NR).";
 
       # determine OUTPUT_PATH
       INPUT_FN="${INPUT_PATH##*/}";         # only FILENAME of INPUT_PATH
@@ -1393,7 +1496,7 @@ case "$MODE" in
       eval "OUTPUT_PATH=\"$OUTPUT_PATH___FILE\"";
 
       # ensure that OUTPUT_PATH ends with $OUTPUT_SUFFIX:
-      OUTPUT_PATH="$(echo "$OUTPUT_PATH"|env LC_ALL=C gawk -v SFX="$OUTPUT_SUFFIX" -b '{if (match($0,"[.]"SFX"$")){print $0}else{print $0"."SFX}}')"
+      OUTPUT_PATH="$(printf '%s\n' "$OUTPUT_PATH"|env LC_ALL=C gawk -v SFX="$OUTPUT_SUFFIX" -b '{if (match($0,"[.]"SFX"$")){print $0}else{print $0"."SFX}}')"
 
       dbg "~~~ [FILE LOOP] INPUT_PATH='$INPUT_PATH'"
       dbg "~~~ [FILE LOOP] -> INPUT_FN='$INPUT_FN', INPUT_FN_BASE='$INPUT_FN_BASE'"
