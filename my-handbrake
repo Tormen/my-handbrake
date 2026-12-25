@@ -929,8 +929,8 @@ SCRIPT_NAME="my-handbrake"
 # SCRIPT_VERSION names the release these bytes are based on, SCRIPT_COMMIT the
 # commit that release was built on. 'my-rollout release' writes both, nothing
 # else does; it does not tag. A copy with no git shows them.
-SCRIPT_VERSION="0.9"
-SCRIPT_COMMIT="3ea4b68"
+SCRIPT_VERSION="1.0"
+SCRIPT_COMMIT="c979b8c"
 
 # The first 12 hex of this file's own SHA-256: the value that identifies the
 # bytes, so comparing two installs is running --version on each and diffing.
